@@ -16,7 +16,7 @@ const fmt = (n) => Math.round(n).toLocaleString('sv-SE');
 
 // ---------- save data ----------
 const KEY = 'highwayrush.v1';
-const save = { career: 0, best: [], car: 0, paint: {}, rim: {}, rimC: {}, longest: 0, top: 0, runs: 0, name: '', set: { music: 60, sfx: 80, gfx: 'auto', blur: 1, shake: 1 } };
+const save = { career: 0, best: [], car: 0, paint: {}, rim: {}, rimC: {}, longest: 0, top: 0, runs: 0, name: '', set: { music: 60, sfx: 80, gfx: 'auto', blur: 1, shake: 1, vib: 1 } };
 try { const d = JSON.parse(localStorage.getItem(KEY) || 'null') || window.claude?.hot?.data; if (d) { Object.assign(save, d, { set: Object.assign(save.set, d.set || {}) }); } } catch (e) { /* storage unavailable */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } };
 try { window.claude?.hot?.snapshot?.(() => save); } catch (e) { /* ignore */ }
@@ -100,11 +100,22 @@ let hudCache = {};
 const keys = {}, inp = { steer: 0, gas: 0, brake: 0, hand: 0, nitro: 0 }, drag = { tGas: 0, tBrake: 0, pGas: 0, pBrake: 0 }, aim = { lock: null, dir: new THREE.Vector3(), org: new THREE.Vector3() };
 const VIEW = { w: innerWidth, h: innerHeight, rot: false };
 // Tilt steering: the roll of the phone in the plane of its screen, from the orientation sensor.
-const gyro = { asked: false, live: false, steer: 0, last: 0 };
+const gyro = { asked: false, live: false, steer: 0, last: 0, pitch: 0, p0: null };
+let lastPad = null, flyBuzz = 0;
+// Haptics: phone vibration where the browser has it, rumble on a gamepad.
+function buzz(p, strong = 0.5) {
+  if (!save.set.vib) return;
+  try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* not available */ }
+  try { const a = lastPad && lastPad.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { duration: Array.isArray(p) ? p.reduce((x, y) => x + y, 0) : p, strongMagnitude: strong, weakMagnitude: strong * 0.6 }).catch(() => {}); } catch (e) { /* not available */ }
+}
 function onTilt(e) {
   if (e.beta === null || e.gamma === null) return;
   const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180, ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b);
   gyro.live = true; gyro.last = performance.now();
+  // pitch: how far the screen leans back, measured from where the phone was held when the run began
+  const lean = Math.atan2(Math.cos(b) * Math.cos(g), Math.hypot(ux, uy)) * 180 / Math.PI;
+  if (gyro.p0 === null) gyro.p0 = lean;
+  const dp = lean - gyro.p0; gyro.pitch = Math.abs(dp) < 5 ? 0 : Math.sign(dp) * Math.min(1, (Math.abs(dp) - 5) / 15);
   if (Math.hypot(ux, uy) < 0.3) return;                       // lying flat: no usable roll
   const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
   const neutral = VIEW.rot ? -90 : ang === 90 ? -90 : (ang === 270 || ang === -90) ? 90 : ang === 180 ? 180 : 0;
@@ -129,6 +140,7 @@ function readInput() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {
     if (!gp || !gp.connected) continue;
+    lastPad = gp;
     const ax = gp.axes[0] || 0, b = (i) => (gp.buttons[i] ? gp.buttons[i].value : 0);
     if (Math.abs(ax) > 0.12) { steer = Math.sign(ax) * Math.pow((Math.abs(ax) - 0.12) / 0.88, 1.4); analog = true; }
     if (b(14) > 0.5) steer = -1; if (b(15) > 0.5) steer = 1;
@@ -144,9 +156,9 @@ function readInput() {
     if (keys.tGas) gas = 1; if (keys.tBrake && !both) brake = 1; if (both) nitro = 1;
     const tilt = gyro.live && performance.now() - gyro.last < 1000;
     if (tilt) { steer = gyro.steer; analog = true; } else if (keys.tGas || keys.tBrake) { steer = clamp(drag.tGas + drag.tBrake, -1, 1); analog = true; }
-    if (keys.tGas || keys.tBrake) pitch = clamp(drag.pGas + drag.pBrake, -1, 1); if (pl.fly && aim.lock) fire = 1;
+    if (keys.tGas || keys.tBrake) pitch = clamp(drag.pGas + drag.pBrake, -1, 1); if (tilt && Math.abs(gyro.pitch) > Math.abs(pitch)) pitch = gyro.pitch; if (pl.fly && aim.lock) fire = 1;
     if (hudCache.nos !== both) { hudCache.nos = both; $('touch').classList.toggle('nos', !!both); }
-    if (ui === 'play' && hudCache.tilt !== tilt) { hudCache.tilt = tilt; const el = $('steerInfo'); el.textContent = tilt ? 'Luta telefonen för att styra · båda tummarna = NOS' : 'Lutningssensorn svarar inte här · dra tummen i sidled för att styra'; el.style.opacity = 1; clearTimeout(el.t); el.t = setTimeout(() => { el.style.opacity = 0; }, 6000); }
+    if (ui === 'play' && hudCache.tilt !== tilt) { hudCache.tilt = tilt; const el = $('steerInfo'); el.textContent = tilt ? 'Luta för att styra · luta bakåt för att lyfta · båda tummarna = NOS' : 'Lutningssensorn svarar inte här · dra tummen i sidled för att styra'; el.style.opacity = 1; clearTimeout(el.t); el.t = setTimeout(() => { el.style.opacity = 0; }, 6000); }
   }
   inp.steer = steer; inp.analog = analog; inp.gas = gas; inp.brake = brake; inp.hand = hand; inp.nitro = nitro; inp.pitch = pitch; inp.fire = fire;
 }
@@ -165,6 +177,7 @@ function startRun() {
   bank();
   audio.init(); audio.intensity = 1;
   if (document.body.classList.contains('touch')) { enableTilt(); goLandscape(); }
+  gyro.p0 = null;
   if (!unlocked(save.car)) save.car = 0;
   ensureCar(save.car);
   seed++; world.reset(); traffic.reset(60, seed);
@@ -206,7 +219,7 @@ function showKick() {
   kickT = runTime;
   const el = $('kick'); $('kickName').textContent = (save.name || 'Förare').toUpperCase();
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
-  flash = Math.max(flash, 0.22); shake += 0.5;
+  flash = Math.max(flash, 0.22); shake += 0.5; buzz([40, 50, 40, 50, 60], 0.5);
   for (let i = 0; i < 8; i++) fw.push({ t: runTime + i * 0.26 + Math.random() * 0.1, side: (i % 2 ? 1 : -1) * (5 + Math.random() * 24), up: 7 + Math.random() * 15, ahead: 34 + Math.random() * 44, hue: Math.random(), lit: false });
 }
 function fireworks() {
@@ -324,7 +337,7 @@ function stepPlayer(dt) {
   const zt = zoneAt(pl.s).type;
   if (!pl.fly) pl.fuel = Math.min(1, pl.fuel + dt * 0.035);
   if (!pl.fly && state === 'play' && pitchIn > 0.3 && pl.v > 42 && pl.fuel < 0.3 && time - (pl.noFuelT || 0) > 2.5) { pl.noFuelT = time; toast('FLYGBRÄNSLE SLUT · KÖR NÄRA FÖR ATT FYLLA PÅ', 0); }
-  if (!pl.fly && state === 'play' && pitchIn > 0.3 && pl.v > 42 && pl.fuel >= 0.3) { pl.fly = true; pl.tube = zt === 'tunnel'; pl.fp = 0.04; toast('FLYGLÄGE', 0, true); audio.award(true); }
+  if (!pl.fly && state === 'play' && pitchIn > 0.3 && pl.v > 42 && pl.fuel >= 0.3) { pl.fly = true; pl.tube = zt === 'tunnel'; pl.fp = 0.04; toast('FLYGLÄGE', 0, true); audio.award(true); buzz(35, 0.3); }
   if (pl.fly) {
     if (zt !== 'tunnel') pl.tube = false; else if (pl.zt !== 'tunnel') pl.tube = pl.h < 5.3;
     pl.fuel = Math.max(0, pl.fuel - dt / 8);                  // about eight seconds of flight on a full tank
@@ -338,7 +351,7 @@ function stepPlayer(dt) {
     pl.u = clamp(pl.u, -240, 270);
     const g = groundH(pl.s, pl.u, pl.tube);
     if (pl.h <= g) {
-      if (g === 0 && pl.u > uMin - 0.3 && pl.u < uMax + 0.3 && pl.vh > -14) { pl.fly = false; pl.h = 0; pl.fp = 0; pl.vh = 0; shake += 0.4; audio.bump(0.7); }
+      if (g === 0 && pl.u > uMin - 0.3 && pl.u < uMax + 0.3 && pl.vh > -14) { pl.fly = false; pl.h = 0; pl.fp = 0; pl.vh = 0; shake += 0.4; audio.bump(0.7); buzz(60, 0.5); }
       else { pl.h = g; crash(null, 30); return; }
     } else if (zt === 'city' && world.hitsBuilding(roadX(pl.s) + pl.u, roadY(pl.s) + pl.h, -pl.s)) { crash(null, 40); return; }
     for (const e of flight.enemies) if (e.active && !(pl.inv > 0) && Math.abs(e.s - pl.s) < 4.4 && Math.abs(e.u - pl.u) < 2 && Math.abs(e.h - pl.h) < 1.5) { e.active = false; e.mesh.visible = false; crash(null, 40); return; }
@@ -347,7 +360,7 @@ function stepPlayer(dt) {
   if ((pl.u < uMin || pl.u > uMax) && (pl.tube || (pl.h < 1.3 && pl.u > uMin - 2.5 && pl.u < uMax + 2.5))) {
     const side = pl.u < uMin ? -1 : 1, imp = Math.max(0, pl.vLat * side);
     pl.u = clamp(pl.u, uMin, uMax);
-    if (imp > 1.2) { pl.v *= 1 - Math.min(0.2, imp * 0.018); shake += Math.min(0.6, imp * 0.06); audio.bump(Math.min(1, imp * 0.12)); breakCombo(); }
+    if (imp > 1.2) { pl.v *= 1 - Math.min(0.2, imp * 0.018); shake += Math.min(0.6, imp * 0.06); audio.bump(Math.min(1, imp * 0.12)); breakCombo(); buzz(45, 0.5); }
     pl.vLat = -pl.vLat * 0.2; pl.yaw = -pl.yaw * 0.25; pl.yawV = 0;
     pl.v = Math.max(0, pl.v - 7 * dt); pl.scrape = 1;
     if (pl.v > 8) emitSparks(side, 2);
@@ -369,18 +382,20 @@ function emitSparks(side, n) {
   const x = roadX(pl.s) + pl.u + side * pl.width / 2, y = roadY(pl.s) + 0.5, z = -pl.s, f = pl.v * 0.75;
   for (let i = 0; i < n; i++) sparks.spawn(x, y + Math.random() * 0.3, z + (Math.random() - 0.5) * 2, roadDX(pl.s) * f - side * (1 + Math.random() * 4), 1 + Math.random() * 4, -f + (Math.random() - 0.5) * 8, 0.25 + Math.random() * 0.5, 0.04 + Math.random() * 0.05, 5, 2.6, 0.8);
 }
+const LIVES = 3;
 function crash(v, dv) {
   pl.crashed = true; state = 'crash';
   const tun = zoneAt(pl.s).type === 'tunnel' && (pl.tube || pl.h < 6);
-  const loss = Math.round(sc.score * 0.3); sc.score -= loss; sc.crashes++;
-  toast('KRASCH <b>−' + fmt(loss) + '</b>', 0, true);
+  sc.crashes++;
+  const last = sc.crashes >= LIVES, loss = last ? 0 : Math.round(sc.score * 0.3); sc.score -= loss;
+  toast(last ? 'SISTA LIVET' : 'KRASCH <b>−' + fmt(loss) + '</b>', 0, true);
   const open = openLanes(pl.s + 120, 300), lane = clamp(Math.round(pl.u / LW - 0.5), 0, open - 1);
   const side = (v ? Math.sign(pl.u - v.u) : 0) || (Math.random() < 0.5 ? -1 : 1);
   // thrown high and far, tumbling, then back down on the road and on with the run
-  pl.cr = { t: 0, T: tun ? 1.6 : 2.4, vs: Math.max(34, pl.v * 0.8), u0: pl.u, u1: laneU(lane), h0: pl.h, H: tun ? 2.6 : 11 + Math.min(9, dv * 0.25), flips: tun ? 1 : 2, side, h: pl.h, rx: 0, ry: 0, rz: 0, real: 0, air: !v, hit: false };
+  pl.cr = { t: 0, T: tun ? 1.6 : 2.4, vs: Math.max(34, pl.v * 0.8), u0: pl.u, u1: laneU(lane), h0: pl.h, H: tun ? 2.6 : 11 + Math.min(9, dv * 0.25), flips: tun ? 1 : 2, side, h: pl.h, rx: 0, ry: 0, rz: 0, real: 0, air: !v, hit: false, last };
   if (v) v.v += dv * 0.3;
   pl.fly = false; pl.fp = 0;
-  timeScale = 0.3; flash = 0.5; shake = 1.2; audio.crash();
+  timeScale = 0.3; flash = 0.5; shake = 1.2; audio.crash(); buzz([180, 60, 260, 70, 380], 1);
   const x = roadX(pl.s) + pl.u, y = roadY(pl.s) + 0.6 + pl.h, z = -pl.s - pl.len / 2;
   pl.h = 0;
   for (let i = 0; i < 110; i++) sparks.spawn(x + (Math.random() - 0.5) * 1.6, y + Math.random() * 0.6, z, (Math.random() - 0.5) * 22, Math.random() * 12, -pl.v * 0.5 + (Math.random() - 0.5) * 22, 0.4 + Math.random() * 1.1, 0.04 + Math.random() * 0.07, 6, 3 + Math.random(), 0.9);
@@ -393,8 +408,9 @@ function stepCrash(dt) {
   pl.v = c.vs; pl.s += c.vs * dt; pl.u = lerp(c.u0, c.u1, e);
   c.h = a < 1 ? c.h0 * (1 - a) + 4 * c.H * a * (1 - a) : 4 * 1.2 * b * (1 - b);
   c.rx = -Math.PI * 2 * c.flips * e; c.rz = c.side * Math.PI * 2 * e + (b > 0 ? c.side * 0.14 * Math.sin(b * 9) * (1 - b) : 0); c.ry = c.side * Math.sin(a * Math.PI) * 0.5;
-  if (!c.hit && a >= 1) { c.hit = true; emitSparks(-1, 10); emitSparks(1, 10); shake += 0.7; audio.bump(1); }
+  if (!c.hit && a >= 1) { c.hit = true; emitSparks(-1, 10); emitSparks(1, 10); shake += 0.7; audio.bump(1); buzz(160, 0.9); }
   pl.rpm = damp(pl.rpm, 3000, 4, dt); pl.slip = 0; pl.nitroOn = false; pl.acc = 0;
+  if (k >= 1 && c.last) { finishRun(); return; }
   if (k >= 1) {
     const vmax = car.spec.stats.top / 3.6; let g = 0; while (g < 6 && c.vs > GEARS[g] * vmax * 0.95) g++;
     Object.assign(pl, { crashed: false, cr: null, u: c.u1, h: 0, fly: false, fp: 0, yaw: 0, yawV: 0, vLat: 0, steer: 0, v: c.vs, gear: g, inv: 2.5, tube: false });
@@ -430,7 +446,7 @@ function onShotHit(e, dead) {
   for (let i = 0; i < (dead ? 90 : 6); i++) sparks.spawn(e.pos.x, e.pos.y + 0.6, e.pos.z, e.vel.x + (Math.random() - 0.5) * (dead ? 40 : 14), (Math.random() - 0.3) * (dead ? 30 : 10), e.vel.z + (Math.random() - 0.5) * (dead ? 40 : 14), 0.3 + Math.random() * (dead ? 1.2 : 0.3), 0.05 + Math.random() * (dead ? 0.12 : 0.04), 6, 3, 0.9);
   if (!dead) return;
   for (let i = 0; i < 18; i++) smoke.spawn(e.pos.x + (Math.random() - 0.5) * 3, e.pos.y + Math.random() * 2, e.pos.z, e.vel.x * 0.5, 1 + Math.random() * 3, e.vel.z * 0.5, 1.4 + Math.random(), 1.4, 0.2, 0.2, 0.2, 3);
-  audio.boom(); flash = Math.max(flash, 0.18); shake += 0.3; sc.kills++;
+  audio.boom(); flash = Math.max(flash, 0.18); shake += 0.3; sc.kills++; buzz(90, 0.7);
   award(2500, 'NEDSKJUTEN', 1, 0.2, true); pl.fuel = Math.min(1, pl.fuel + 0.3); kick(0.5);
 }
 function updateGuns(dt) {
@@ -444,7 +460,7 @@ function updateGuns(dt) {
     const right = _v2.set(1, 0, 0).applyQuaternion(g.quaternion);
     flight.fire(_p.copy(aim.org).addScaledVector(right, pl.gun ? 0.75 : -0.75), aim.dir); audio.shot(); shake += 0.03;
   }
-  if (!sc.hinted && !pl.fly && pl.v > 45 && runTime > 4) { sc.hinted = true; toast(document.body.classList.contains('touch') ? 'DRA TUMMEN UPPÅT FÖR ATT LYFTA' : 'TRYCK ↑ FÖR ATT LYFTA', 0); }
+  if (!sc.hinted && !pl.fly && pl.v > 45 && runTime > 4) { sc.hinted = true; toast(document.body.classList.contains('touch') ? (gyro.live ? 'LUTA TELEFONEN BAKÅT FÖR ATT LYFTA' : 'DRA TUMMEN UPPÅT FÖR ATT LYFTA') : 'TRYCK ↑ FÖR ATT LYFTA', 0); }
 }
 function place(el, v3) {
   _v.copy(v3).project(camera);
@@ -567,6 +583,7 @@ function updateBlobs() {
 // ---------- HUD ----------
 const setTxt = (id, v) => { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } };
 function updateHUD() {
+  const lv = LIVES - sc.crashes; if (hudCache.lv !== lv) { hudCache.lv = lv; [...$('lives').children].forEach((e, i) => e.classList.toggle('off', i >= lv)); }
   setTxt('scoreV', fmt(sc.score)); setTxt('speed', Math.round(pl.v * 3.6)); setTxt('gear', pl.gear + 1);
   setTxt('distV', (sc.dist / 1000).toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
   const r = Math.round(clamp(pl.rpm / 9000, 0, 1) * 100);
@@ -582,6 +599,8 @@ function updateHUD() {
 
 // ---------- menus ----------
 function refreshMenu() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
+  $('fsTip').style.display = document.body.classList.contains('touch') && !standalone && !document.documentElement.requestFullscreen ? 'block' : 'none';
   $('menuCarName').textContent = CARS[save.car].name;
   $('mName').textContent = save.name ? 'Förare: ' + save.name + ' · byt' : 'Ange förarnamn';
   $('menuBest').textContent = save.best[0] ? `Rekord ${fmt(save.best[0].score)}` : 'Inget rekord ännu';
@@ -607,7 +626,7 @@ function refreshRecords() {
 }
 function refreshSettings() {
   $('sMusic').value = save.set.music; $('sSfx').value = save.set.sfx;
-  for (const [id, v] of [['sGfx', save.set.gfx], ['sBlur', String(save.set.blur)], ['sShake', String(save.set.shake)]]) for (const b of $(id).children) b.classList.toggle('sel', b.dataset.v === v);
+  for (const [id, v] of [['sGfx', save.set.gfx], ['sBlur', String(save.set.blur)], ['sShake', String(save.set.shake)], ['sVib', String(save.set.vib)]]) for (const b of $(id).children) b.classList.toggle('sel', b.dataset.v === v);
 }
 function bindUI() {
   const on = (id, fn) => $(id).addEventListener('click', (e) => { audio.init(); audio.ui(id === 'mPlay' || id === 'oAgain'); fn(e); e.currentTarget.blur(); });
@@ -633,7 +652,7 @@ function bindUI() {
   });
   $('sMusic').addEventListener('input', (e) => { save.set.music = +e.target.value; audio.init(); audio.setVolumes(save.set.music / 100, save.set.sfx / 100); store(); });
   $('sSfx').addEventListener('input', (e) => { save.set.sfx = +e.target.value; audio.init(); audio.setVolumes(save.set.music / 100, save.set.sfx / 100); audio.ui(); store(); });
-  for (const [id, k, num] of [['sGfx', 'gfx', false], ['sBlur', 'blur', true], ['sShake', 'shake', true]]) $(id).addEventListener('click', (e) => { const v = e.target.dataset.v; if (v === undefined) return; save.set[k] = num ? +v : v; store(); refreshSettings(); applyQuality(); audio.ui(); });
+  for (const [id, k, num] of [['sGfx', 'gfx', false], ['sBlur', 'blur', true], ['sShake', 'shake', true], ['sVib', 'vib', true]]) $(id).addEventListener('click', (e) => { const v = e.target.dataset.v; if (v === undefined) return; save.set[k] = num ? +v : v; store(); refreshSettings(); applyQuality(); audio.ui(); });
   addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT') return;
     const k = MAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); }
@@ -717,6 +736,7 @@ function frame(dtReal) {
       checkTraffic();
       if (runTime - kickT > 30) showKick();
       fireworks();
+      if (pl.fly && (flyBuzz -= dtReal) <= 0) { flyBuzz = 0.42; buzz(pl.nitroOn ? 18 : 9, 0.12); }
       if (sc.mult > 1 && (sc.comboT -= dt) <= 0) breakCombo();
       const kmh = pl.v * 3.6;
       if (kmh >= 300) { sc.t300 += dt; sc.t250 = 0; pl.nitro = Math.min(1, pl.nitro + dt * 0.012); if (sc.t300 >= 10) { sc.t300 = 0; award(3000, '10 S ÖVER 300 KM/H', 0, 0.15, true); } }

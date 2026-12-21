@@ -115,7 +115,7 @@ function onTilt(e) {
   // pitch: how far the screen leans back, measured from where the phone was held when the run began
   const lean = Math.atan2(Math.cos(b) * Math.cos(g), Math.hypot(ux, uy)) * 180 / Math.PI;
   if (gyro.p0 === null) gyro.p0 = lean;
-  const dp = lean - gyro.p0; gyro.pitch = Math.abs(dp) < 5 ? 0 : Math.sign(dp) * Math.min(1, (Math.abs(dp) - 5) / 15);
+  const dp = gyro.p0 - lean; gyro.pitch = Math.abs(dp) < 5 ? 0 : Math.sign(dp) * Math.min(1, (Math.abs(dp) - 5) / 15);
   if (Math.hypot(ux, uy) < 0.3) return;                       // lying flat: no usable roll
   const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
   const neutral = VIEW.rot ? -90 : ang === 90 ? -90 : (ang === 270 || ang === -90) ? 90 : ang === 180 ? 180 : 0;

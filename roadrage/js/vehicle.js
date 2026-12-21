@@ -55,7 +55,7 @@ export class Player {
     this.glove = this.makeGlove(); this.reset(0, 0, 0);
   }
   reset(x, z, yaw) {
-    Object.assign(this, { x, z, y: groundH(x, z, 999), yaw, vx: 0, vy: 0, vz: 0, yr: 0, steer: 0, pitch: 0, roll: 0, grounded: true, airT: 0, fly: false, fuel: 1, fp: 0, bank: 0, nitro: 0.4, nitroOn: false, vf: 0, vl: 0, acc: 0, slip: 0, scrape: 0, gear: 0, rpm: 1000, shiftT: 0, surf: 0, st: 0, gas: 0, brake: 0, hand: 0, inv: 0, wing: 0, bp: 0, br: 0, punchT: 9, punchCd: 0, punchDir: 0, punchLen: 3, mis: 0, flyLock: 0, dead: false, tumble: 0, rollX: 0 });
+    Object.assign(this, { x, z, y: groundH(x, z, 999), yaw, vx: 0, vy: 0, vz: 0, yr: 0, steer: 0, pitch: 0, roll: 0, grounded: true, airT: 0, fly: false, fuel: 1, fp: 0, bank: 0, nitro: 0.4, nitroOn: false, vf: 0, vl: 0, acc: 0, slip: 0, scrape: 0, gear: 0, rpm: 1000, shiftT: 0, surf: 0, st: 0, gas: 0, brake: 0, hand: 0, inv: 0, wing: 0, bp: 0, br: 0, punchT: 9, punchCd: 0, punchDir: 0, punchLen: 3, mis: 0, flyLock: 0, dead: false, tumble: 0, rollX: 0, slide: 0 });
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
 
@@ -117,19 +117,20 @@ export class Player {
       const trac = clamp(1.5 - Math.abs(sf) * 1.15, 0.12, 1) * lerp(1, S[0], 0.55);
       if (this.mis > 0) this.mis -= dt; else if (this.d.f > 0.45 && gas > 0.3 && Math.random() < dt * this.d.f * 1.3) { this.mis = 0.1 + Math.random() * 0.22; this.ev.misfire(); }
       // the brake works like a handbrake at speed: the harder you steer, the more the rear lets go
-      const slide = vf > 0 ? Math.max(hand, brake * sm(5, 11, av) * sm(0.04, 0.4, Math.max(Math.abs(this.steer), Math.abs(vl) * 0.12))) : hand;
+      const turn = Math.max(Math.abs(this.steer), Math.abs(vl) * 0.12), slT = vf > 0 ? Math.max(hand, brake * sm(4, 9, av) * sm(0.03, 0.32, turn), 0.42 * gas * sm(0.5, 0.95, Math.abs(this.steer)) * sm(7, 14, av)) : hand;
+      const slide = this.slide = damp(this.slide, slT, slT > this.slide ? 14 : 3.2, dt);      // lets go fast, bites again gradually
       let a = 0; const want = Math.max(gas, this.nitroOn ? 1 : 0);
-      if (want > 0) a += st.acc * 1.02 * F.pow * want * trac * (this.nitroOn ? 1.75 : 1) * (this.mis > 0 ? 0 : 1) * (vf < 0 ? 1.6 : Math.max(-0.3, 1 - Math.pow(vf / vm, 2.4))) * (this.shiftT > 0 ? 0.3 : 1);
+      if (want > 0) a += st.acc * 1.45 * F.pow * want * trac * (this.nitroOn ? 1.75 : 1) * (this.mis > 0 ? 0 : 1) * (vf < 0 ? 1.6 : Math.max(-0.3, 1 - Math.pow(vf / vm, 2.4))) * (this.shiftT > 0 ? 0.3 : 1);
       if (brake > 0) { if (vf > 0.6) a -= lerp(15.5, 11, slide) * F.brake * brake * (0.45 + 0.55 * S[0]); else a -= vf > -11 ? 6.5 * brake * trac : 0; }
       if (vf > vm) a -= (vf - vm) * 0.9;
       a -= Math.sign(vf) * Math.min(Math.abs(vf) / dt, (want ? 0.35 : 1) * S[1] + 0.0006 * vf * vf + (hand ? 6.5 : 0) + (this.surf === 4 ? av * 0.5 : 0));
       a -= 9.81 * sf / Math.hypot(1, sf) * 0.85;
       this.acc = damp(this.acc, a, 10, dt); vf += a * dt;
       // steering: yaw rate towards what the front wheels ask for, limited by grip
-      const grip = 13.2 * st.grip * F.grip * S[0] * (1 + 0.6 * sm(16, 46, av)), delta = clamp(this.steer + F.pull * sm(2, 14, av) + (this.d.f > 0.6 ? Math.sin(this.x * 0.7 + this.z * 0.7) * 0.03 : 0), -1, 1) * lerp(0.56, 0.1, sm(4, 48, av));
+      const grip = 16.2 * st.grip * F.grip * S[0] * (1 + 0.38 * sm(16, 46, av)), delta = clamp(this.steer + F.pull * sm(2, 14, av) + (this.d.f > 0.6 ? Math.sin(this.x * 0.7 + this.z * 0.7) * 0.03 : 0), -1, 1) * lerp(0.68, 0.12, sm(4, 48, av));
       let yrT = -vf * Math.tan(delta) / 2.65; const lim = grip * 1.05 / Math.max(3, av); yrT = clamp(yrT, -lim, lim) * (av > 4 ? lerp(1, 1.85, slide) : 1);
       this.yr = damp(this.yr, yrT, lerp(9.5, 5.5, slide), dt);
-      const latG = lerp(1, 0.32, slide) * grip * 1.18, k = clamp(-vl * 11, -latG, latG); vl += (k - 9.81 * sl / Math.hypot(1, sl) * (Math.abs(sl) > 0.45 ? 0.9 : 0.1)) * dt;
+      const latG = lerp(1, 0.25, slide) * grip * 1.18, k = clamp(-vl * 11, -latG, latG); vl += (k - 9.81 * sl / Math.hypot(1, sl) * (Math.abs(sl) > 0.45 ? 0.9 : 0.1)) * dt;
       this.slip = Math.max(0, Math.abs(vl) - 0.9) + (brake > 0.8 && av > 14 && this.surf < 2 ? 1 : 0);
       this.vx = fx * vf + rx * vl; this.vz = fz * vf + rz * vl;
       if (Math.abs(vl) > 3) { const q = 1 - Math.min(0.02, Math.abs(vl) * 0.05 * dt); this.vx *= q; this.vz *= q; }

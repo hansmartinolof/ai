@@ -19,7 +19,7 @@ function airSpots() {
 
 export class Combat {
   constructor(scene, api) {
-    this.api = api; this.ammo = 3; this.regen = 0; this.cd = 0; const dk = 0x2a2c2f, B = (g, m, c) => ({ g, m: 0, mat: m, color: col(c) });
+    this.api = api; this.shots = 0; this.ammo = 3; this.regen = 0; this.cd = 0; const dk = 0x2a2c2f, B = (g, m, c) => ({ g, m: 0, mat: m, color: col(c) });
     const mg = mergeGeoms([B(new THREE.CylinderGeometry(0.13, 0.13, 1.1, 10).rotateX(Math.PI / 2), mat4(), 0xf5efe4), B(new THREE.ConeGeometry(0.13, 0.36, 10).rotateX(-Math.PI / 2), mat4(0, 0, -0.73), 0xd3120f), B(new THREE.BoxGeometry(0.62, 0.03, 0.26), mat4(0, 0, 0.45), 0xd3120f), B(new THREE.BoxGeometry(0.03, 0.62, 0.26), mat4(0, 0, 0.45), 0xd3120f)], true);
     const mm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }); this.mis = []; for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(mg, mm); m.visible = false; m.castShadow = true; scene.add(m); this.mis.push({ m, on: false, x: 0, y: 0, z: 0, d: new THREE.Vector3() }); }
     // wreckage
@@ -43,7 +43,7 @@ export class Combat {
   }
   alive(t) { return t && (t.v ? t.v.on && t.v.mode !== 'dead' && t.v.gen === t.g : t.me ? true : t.p.play && !t.p.dead && t.p.age < 5); }
   fire() {
-    if (this.cd > 0) return; if (this.ammo < 1) { this.api.toast('SLUT PÅ MISSILER <b>fånga fler i luften</b>', 0); this.cd = 0.6; return; } const { pl, net, audio } = this.api; this.ammo--; this.cd = 0.45; const t = this.pick(); if (t && t.v) t.g = t.v.gen; const fx = -Math.sin(pl.yaw), fz = -Math.cos(pl.yaw), x = pl.x + fx * 1.5, y = pl.y + 1.7, z = pl.z + fz * 1.5, sp = 26 + pl.speed;
+    if (this.cd > 0) return; if (this.ammo < 1) { this.api.toast('SLUT PÅ MISSILER <b>fånga fler i luften</b>', 0); this.cd = 0.6; return; } const { pl, net, audio } = this.api; this.ammo--; this.shots++; this.cd = 0.45; const t = this.pick(); if (t && t.v) t.g = t.v.gen; const fx = -Math.sin(pl.yaw), fz = -Math.cos(pl.yaw), x = pl.x + fx * 1.5, y = pl.y + 1.7, z = pl.z + fz * 1.5, sp = 26 + pl.speed;
     this.launch(x, y, z, fx, 0.35, fz, sp, t, true); audio.rocket(); audio.burst && audio.ctx && audio.burst('lowpass', 1600, 300, 0.7, 0.5, 0.5); this.api.buzz(45, 0.6); const v = t && t.v; net.send('mis', x, y, z, fx, fz, sp, t ? (t.p ? 1 : 2) : 0, t ? (t.p ? t.p.n : v.net ? v.owner : net.n) : 0, v ? (v.net ? v.oid : v.i) : 0);
   }
   launch(x, y, z, dx, dy, dz, sp, tgt, own) { const m = this.mis.find((q) => !q.on) || this.mis[0]; Object.assign(m, { on: true, own, x, y, z, sp, tgt, t: 0 }); m.d.set(dx, dy, dz).normalize(); m.m.visible = true; }

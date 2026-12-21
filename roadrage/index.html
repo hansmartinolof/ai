@@ -210,6 +210,12 @@ body.short .toast{font-size:19px}body.short .toast.big{font-size:27px}
 #toasts{padding:0 20%}.toast.big{font-size:clamp(24px,3.4vw,42px)!important}.toast{white-space:normal!important;text-align:center;line-height:1}
 body.touch #hint{display:none}
 #steerInfo{top:auto!important;bottom:150px}#touch #mapBtn{width:56px}#touch .mini{font-size:13px}body.short #menuCar{bottom:84px}
+#ammo{position:absolute;left:max(22px,env(safe-area-inset-left));top:182px;font:italic 600 16px var(--display);letter-spacing:.06em;text-shadow:0 1px 6px #000}#ammo b{color:var(--orange);font-size:22px}body.touch #ammo{display:none}
+#bMis{left:max(24px,env(safe-area-inset-left));bottom:168px;width:66px;height:66px;font-size:14px!important;line-height:1.05}#bMis span{font-size:22px;color:#ffb39a}
+#online{position:absolute;right:max(18px,env(safe-area-inset-right));width:clamp(118px,17vw,180px);top:calc(20px + clamp(118px,17vw,180px));text-align:center;font:italic 800 15px var(--display);letter-spacing:.06em;color:#8dffb0;text-shadow:0 1px 6px #000;display:none}
+#menuOn{display:none;margin-top:12px;max-width:36ch;padding:7px 12px;border-left:4px solid #44e06a;background:rgba(13,14,16,.6);font-size:14px;line-height:1.4}
+.who{position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;pointer-events:none!important;color:var(--c);font:italic 800 16px var(--display);letter-spacing:.04em;white-space:nowrap;text-shadow:0 1px 5px #000,0 0 2px #000}
+.who svg{width:20px;height:20px;filter:drop-shadow(0 1px 4px #000)}.who path{fill:var(--c);stroke:#fff;stroke-width:2.5}.who.edge svg{width:52px;height:52px;animation:nudge .7s infinite alternate ease-in-out}.who.edge{font-size:17px}@keyframes nudge{to{opacity:.65}}
 #menu p.sub{text-shadow:0 1px 8px rgba(0,0,0,.6);color:var(--white)}
 </style>
 </head>
@@ -221,6 +227,8 @@ body.touch #hint{display:none}
 <div id="hud" class="layer">
   <div id="score"><div class="lbl">Poäng</div><div class="num" id="scoreV">0</div><div id="lives" title="Liv"><i></i><i></i><i></i></div></div>
   <div id="dmg"><svg viewBox="0 0 34 60" aria-hidden="true"><path id="zf" d="M6 16 Q6 2 17 2 Q28 2 28 16 Z"/><path id="zl" d="M6 17 H16.3 V43 H5 Z"/><path id="zr" d="M28 17 H17.7 V43 H29 Z"/><path id="zb" d="M5 44 H29 L28 55 Q17 60 6 55 Z"/></svg><span class="num"><span id="hpV">100</span>%</span></div>
+  <div id="ammo">MISSILER <b id="ammoN">3</b></div>
+  <div id="online"></div>
   <canvas id="mini" width="300" height="300"></canvas>
   <div id="obj"><i id="objA"></i><b id="objN"></b><span id="objT"></span><span class="num" id="objD"></span><span class="num" id="objL"></span></div>
   <div id="rageBar"></div>
@@ -236,18 +244,18 @@ body.touch #hint{display:none}
     <div id="nitro" title="Nitro"><i id="nitroBar"></i></div>
     <div id="fuel" title="Flygbränsle"><i id="fuelBar"></i></div>
   </div>
-  <div id="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> kör · <kbd>E</kbd> boxa · <kbd>Q</kbd> flyg · <kbd>↑</kbd><kbd>↓</kbd> stig och sjunk · <kbd>Shift</kbd> nitro · <kbd>Mellanslag</kbd> handbroms · <kbd>M</kbd> karta</div>
+  <div id="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> kör · <kbd>E</kbd> boxa · <kbd>R</kbd> missil · <kbd>Q</kbd> flyg · <kbd>↑</kbd><kbd>↓</kbd> stig och sjunk · <kbd>Shift</kbd> nitro · <kbd>Mellanslag</kbd> handbroms · <kbd>M</kbd> karta</div>
 </div>
 
 <div id="touch" class="layer">
   <div id="tL" class="zone" data-k="tBrake"><span>BROMS</span></div><div id="tR" class="zone" data-k="tGas"><span>GAS</span></div>
   <div id="steerInfo"></div>
-  <div id="act"><button id="bBox">BOXA</button><button id="bFly">FLYG</button></div>
+  <div id="act"><button id="bBox">BOXA</button><button id="bMis">MISSIL<br><span id="ammoB">3</span></button><button id="bFly">FLYG</button></div>
   <button id="pauseBtn" class="mini" aria-label="Paus">II</button><button id="camBtn" class="mini" aria-label="Byt kamera">CAM</button><button id="mapBtn" class="mini" aria-label="Karta">KART</button>
 </div>
 
 <div id="menu" class="layer">
-  <header><h1>ROAD RAGE <i>ISLAND</i></h1><p class="sub">Utforska ön, ta uppdrag och boxa bort arga bilister. Laga bilen i en verkstad innan den ger upp.</p></header>
+  <header><h1>ROAD RAGE <i>ISLAND</i></h1><p class="sub">Utforska ön, ta uppdrag och boxa bort arga bilister. Laga bilen i en verkstad innan den ger upp.</p><p id="menuOn"></p></header>
   <nav>
     <button class="go" id="mPlay">Spela</button>
     <button id="mGarage">Garage</button><button id="mRecords">Rekord</button><button id="mSettings">Inställningar</button><button id="mFull">Fullskärm</button>
@@ -285,7 +293,7 @@ body.touch #hint{display:none}
       <span>Lutning vid flygning</span><div class="seg" id="sInvP"><button data-v="0">Normal</button><button data-v="1">Omvänd</button></div>
       <span>Vibration</span><div class="seg" id="sVib"><button data-v="1">På</button><button data-v="0">Av</button></div>
     </div>
-    <div class="keys"><kbd>W</kbd>Gas <kbd>S</kbd>Broms och back <kbd>A</kbd><kbd>D</kbd>Styr <kbd>E</kbd>Boxa <kbd>Q</kbd>Flyg <kbd>↑</kbd><kbd>↓</kbd>Stig och sjunk <kbd>Shift</kbd>Nitro <kbd>Mellanslag</kbd>Handbroms<br><kbd>M</kbd>Karta <kbd>C</kbd>Kamera <kbd>F</kbd>Fullskärm <kbd>Esc</kbd>Paus · Handkontroll: RT gas, LT broms, A nitro, B handbroms, X boxa, Y flyg</div>
+    <div class="keys"><kbd>W</kbd>Gas <kbd>S</kbd>Broms och back <kbd>A</kbd><kbd>D</kbd>Styr <kbd>E</kbd>Boxa <kbd>R</kbd>Missil <kbd>Q</kbd>Flyg <kbd>↑</kbd><kbd>↓</kbd>Stig och sjunk <kbd>Shift</kbd>Nitro <kbd>Mellanslag</kbd>Handbroms<br><kbd>M</kbd>Karta <kbd>C</kbd>Kamera <kbd>F</kbd>Fullskärm <kbd>Esc</kbd>Paus · Handkontroll: RT gas, LT broms, A nitro, B handbroms, X boxa, RB missil, Y flyg</div>
   </div></div>
 
 <div id="map" class="layer"><canvas id="bigmap" width="1082" height="1082"></canvas><div id="mapInfo"></div></div>

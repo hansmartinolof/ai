@@ -83,14 +83,20 @@ export class Player {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), ex = px - this.x, ez = pz - this.z, lx = clamp(ex * c - ez * s, -this.hw, this.hw), lz = clamp(ex * s + ez * c, -this.hl, this.hl), dx = nx * c - nz * s, dz = nx * s + nz * c;
     const zone = lz < -this.hl * 0.5 ? 'f' : lz > this.hl * 0.5 ? 'b' : lx < 0 ? 'l' : 'r', depth = clamp(0.05 + dmg * 0.012, 0.05, 0.42), rad = clamp(0.55 + dmg * 0.022, 0.6, 1.35);
     this.hp = Math.max(0, this.hp - dmg); this.d[zone] = Math.min(1, this.d[zone] + dmg / 42); if (zone === 'f' || zone === 'b') this.d[lx < 0 ? 'l' : 'r'] = Math.min(1, this.d[lx < 0 ? 'l' : 'r'] + dmg / 130);
-    const car = this.car, ly = kind === 'land' ? 0.3 : 0.6; dent(car.shell.geometry, lx, ly, lz, dx, dz, depth, rad, Math.floor(imp * 7)); if (dmg > 14) dent(car.cabin.geometry, lx, 1.0, lz * 0.8, dx, dz, depth * 0.6, rad, 5);
-    for (const q of car.parts) { const w = clamp(1 - Math.hypot(q.o.position.x - lx, q.o.position.z - lz) / (rad * 1.2), 0, 1); if (!w || q.o.position.lengthSq() < 1e-6) continue; q.o.position.x += dx * depth * w; q.o.position.z += dz * depth * w; q.o.position.y -= depth * w * 0.15; q.o.rotation.z += (Math.random() - 0.5) * w * depth * 2; q.o.rotation.x += (Math.random() - 0.5) * w * depth; }
-    for (const w of car.wheels) { const near = clamp(1 - Math.hypot(w.base.x - lx, w.base.z - lz) / 1.4, 0, 1); w.camber = clamp((w.camber || 0) + near * depth * 0.9, 0, 0.34); }
-    const tot = 1 - this.hp / 100; car.mats.paint.roughness = 0.3 + tot * 0.4; car.mats.paint.clearcoat = 1 - tot * 0.75;
-    for (const [i, z] of [[0, 'l'], [1, 'r']]) if (car.heads[i] && this.d.f > 0.55 && this.d[z] > 0.22) car.heads[i].visible = false;
-    if (car.wingMesh && car.wingMesh.visible && this.d.b > 0.6) { car.wingMesh.visible = false; this.ev.part(); }
+    const h = [lx, kind === 'land' ? 0.3 : 0.6, lz, dx, dz, depth, rad, dmg, Math.floor(imp * 7)]; this.crumple(h); this.ev.dent(h);
+    this.wear(); if (this.car.wingMesh && this.car.wingMesh.visible && this.d.b > 0.6) { this.car.wingMesh.visible = false; this.ev.part(); }
     this.ev.hit(dmg, imp, px, pz, zone); if (this.hp <= 0 && !this.dead) { this.dead = true; this.fly = false; this.ev.wreck(); }
     return dmg;
+  }
+  // Bends the bodywork; also used for the dents of other players.
+  crumple([lx, ly, lz, dx, dz, depth, rad, dmg, seed]) {
+    const car = this.car; dent(car.shell.geometry, lx, ly, lz, dx, dz, depth, rad, seed); if (dmg > 14) dent(car.cabin.geometry, lx, 1.0, lz * 0.8, dx, dz, depth * 0.6, rad, 5);
+    for (const q of car.parts) { const w = clamp(1 - Math.hypot(q.o.position.x - lx, q.o.position.z - lz) / (rad * 1.2), 0, 1); if (!w || q.o.position.lengthSq() < 1e-6) continue; q.o.position.x += dx * depth * w; q.o.position.z += dz * depth * w; q.o.position.y -= depth * w * 0.15; q.o.rotation.z += (Math.random() - 0.5) * w * depth * 2; q.o.rotation.x += (Math.random() - 0.5) * w * depth; }
+    for (const w of car.wheels) { const near = clamp(1 - Math.hypot(w.base.x - lx, w.base.z - lz) / 1.4, 0, 1); w.camber = clamp((w.camber || 0) + near * depth * 0.9, 0, 0.34); }
+  }
+  wear() {
+    const car = this.car, tot = 1 - this.hp / 100; car.mats.paint.roughness = 0.3 + tot * 0.4; car.mats.paint.clearcoat = 1 - tot * 0.75;
+    for (const [i, z] of [[0, 'l'], [1, 'r']]) if (car.heads[i] && this.d.f > 0.55 && this.d[z] > 0.22) car.heads[i].visible = false;
   }
   // How the car behaves with its current damage.
   perf() { const d = this.d; return { pow: 1 - 0.42 * d.f - 0.1 * (1 - this.hp / 100), top: 1 - 0.34 * d.f, brake: 1 - 0.5 * d.b, grip: 1 - 0.16 * Math.max(d.l, d.r) - 0.1 * d.b, pull: (d.r - d.l) * 0.13 + d.f * 0.045 * this.bias }; }
@@ -112,7 +118,8 @@ export class Player {
     if (this.fly) { this.stepFly(dt, inp, gas, fx, fz); this.collide(dt); return; }
 
     const gy = groundH(this.x, this.z, this.y), e = 1.3, hF = groundH(this.x + fx * e, this.z + fz * e, this.y + 0.3), hB = groundH(this.x - fx * e, this.z - fz * e, this.y + 0.3), hR = groundH(this.x + rx * 0.8, this.z + rz * 0.8, this.y + 0.3), hL = groundH(this.x - rx * 0.8, this.z - rz * 0.8, this.y + 0.3);
-    const sf = clamp((hF - hB) / (2 * e), -1.4, 1.4), sl = clamp((hR - hL) / 1.6, -1.4, 1.4), gvy = vf * sf + vl * sl;
+    let up = (hF - gy) / e; const dn = (gy - hB) / e; if (up < dn - 0.55) up = dn;      // the lip of a ramp: keep its slope, do not dive off the edge
+    const sf = clamp((up + dn) / 2, -1.4, 1.4), sl = clamp((hR - hL) / 1.6, -1.4, 1.4), gvy = vf * sf + vl * sl;
     if (this.grounded) {
       const trac = clamp(1.5 - Math.abs(sf) * 1.15, 0.12, 1) * lerp(1, S[0], 0.55);
       if (this.mis > 0) this.mis -= dt; else if (this.d.f > 0.45 && gas > 0.3 && Math.random() < dt * this.d.f * 1.3) { this.mis = 0.1 + Math.random() * 0.22; this.ev.misfire(); }
@@ -194,7 +201,7 @@ export class Player {
     g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return g;
   }
   // angle: direction in the car's own frame, 0 = straight ahead, positive = left
-  punch(angle, len) { this.punchT = 0; this.punchCd = 0.85; this.punchDir = angle; this.punchLen = clamp(len, 2.2, 7); }
+  punch(angle, len) { this.punchT = 0; this.punchCd = 0.85; this.punchDir = angle; this.punchLen = clamp(len, 2.2, 10.5); }
 
   // ---------- visuals ----------
   sync(dt, time, night) {

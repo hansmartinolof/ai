@@ -58,9 +58,9 @@ export class Missions {
   onKO(v, mode) { const m = this.m; if (!m) return; if (m.type === 'chase' && v === m.v) this.finish(true); else if (m.type === 'revenge' && mode === 'rage') { m.n++; this.api.sound(true); if (m.n >= m.goal) this.finish(true); } }
   target() { const m = this.m; if (!m) return null; if (m.v) return { x: m.v.x, z: m.v.z, y: m.v.y }; if (m.type === 'collect') { let b = null, d = 1e9; for (const p of m.pts) if (!p.got) { const q = Math.hypot(p.x - this.api.pl.x, p.z - this.api.pl.z); if (q < d) { d = q; b = p; } } return b; } return m.pts[m.type === 'deliver' ? 0 : m.n] || null; }
 
-  update(dt, time, live) {
+  update(dt, time, live, hide = false) {
     const pl = this.api.pl, m = this.m, near = (p, r) => Math.hypot(p.x - pl.x, p.z - pl.z) < r;
-    if (live) {
+    this.hide = hide; if (live && !hide) {
       if (!m) { for (const s of this.spots) if (near(s, 6.5) && Math.abs(pl.y - s.y) < 5) { this.begin(s); break; } }
       else {
         m.t += dt; m.left -= dt; const p = this.target();
@@ -77,7 +77,7 @@ export class Missions {
     const tg = this.target(); if ((this.pathT -= dt) <= 0) { this.pathT = 1.5; this.path = tg && this.m && !['air', 'collect'].includes(this.m.type) ? route(pl.x, pl.z, tg.x, tg.z) : []; }
     // beacons
     let n = 0; const beam = (p, c, r, h) => { const b = this.beams[n++]; if (!b) return; b.visible = true; b.position.set(p.x, terrainH(p.x, p.z) - 0.3, p.z); const d = Math.hypot(p.x - pl.x, p.z - pl.z), k = Math.max(1, d / 260); b.scale.set(r * k, h * k, r * k); b.material.uniforms.c.value.setHex(c); b.material.uniforms.t.value = time; };
-    if (this.m) { if (['deliver', 'race'].includes(this.m.type)) { if (tg) beam(tg, this.m.T.color, 6, 26); const q = this.m.pts[this.m.n + 1]; if (this.m.type === 'race' && q) beam(q, 0x6a5010, 5, 12); } } else for (const s of this.spots) beam(s, TYPES[s.type].color, 5, 24);
+    if (this.m) { if (['deliver', 'race'].includes(this.m.type)) { if (tg) beam(tg, this.m.T.color, 6, 26); const q = this.m.pts[this.m.n + 1]; if (this.m.type === 'race' && q) beam(q, 0x6a5010, 5, 12); } } else if (!hide) for (const s of this.spots) beam(s, TYPES[s.type].color, 5, 24);
     for (; n < this.beams.length; n++) this.beams[n].visible = false;
     if (this.m && this.m.type === 'air') this.rings.forEach((r, i) => { const p = this.m.pts[i], q = this.m.pts[i + 1] || p, o = this.m.pts[i - 1] || p; r.visible = !!p && i >= this.m.n; if (!r.visible) return; r.position.set(p.x, p.y, p.z); r.rotation.y = Math.atan2(q.x - o.x, q.z - o.z); if (i === this.m.n) r.material.color.setRGB(3, 1.4, 0.2); else r.material.color.setRGB(1, 0.7, 2); });
     if (this.m && this.m.type === 'collect') this.boxes.forEach((b, i) => { const p = this.m.pts[i]; b.visible = !!p && !p.got; if (b.visible) { b.position.set(p.x, groundH(p.x, p.z, 999) + 1.3 + Math.sin(time * 3 + i) * 0.2, p.z); b.rotation.y = time * 1.5; } });
@@ -86,7 +86,7 @@ export class Missions {
   // everything the maps should show
   icons() {
     const out = []; for (const s of SHOPS) out.push([s.x, s.z, '#ff5a12', 'V']); const t = this.target();
-    if (!this.m) for (const s of this.spots) out.push([s.x, s.z, hex(TYPES[s.type].color), '!']); else if (this.m.type === 'collect') { for (const p of this.m.pts) if (!p.got) out.push([p.x, p.z, '#44e06a', '']); } else if (t) out.push([t.x, t.z, hex(this.m.T.color), '★']); return out;
+    if (!this.m) { if (!this.hide) for (const s of this.spots) out.push([s.x, s.z, hex(TYPES[s.type].color), '!']); } else if (this.m.type === 'collect') { for (const p of this.m.pts) if (!p.got) out.push([p.x, p.z, '#44e06a', '']); } else if (t) out.push([t.x, t.z, hex(this.m.T.color), '★']); return out;
   }
   line() { const m = this.m; if (!m) return null; return { name: m.T.name, text: m.text, left: Math.max(0, m.left), n: m.n, goal: m.goal, color: hex(m.T.color) }; }
 }

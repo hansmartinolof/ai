@@ -245,10 +245,10 @@ export function segHit(x0, z0, x1, z1, y0, y1 = y0) {
 // ---------- ramps ----------
 // Wedge: low end at -hz (local), high end at +hz. fwd = direction of travel.
 export const ramps = [];
-export function addRamp(x, z, dirDeg, len = 11, w = 6.4, h = 2.6) { const a = dirDeg * D2R; ramps.push({ x, z, fx: Math.cos(a), fz: Math.sin(a), hl: len / 2, hw: w / 2, h, y: Math.max(terrainH(x - Math.cos(a) * len / 2, z - Math.sin(a) * len / 2), terrainH(x, z) - 0.4) }); }
+export function addRamp(x, z, dirDeg, len = 11, w = 6.4, h = 2.6) { const a = dirDeg * D2R; ramps.push({ big: len > 15, x, z, fx: Math.cos(a), fz: Math.sin(a), hl: len / 2, hw: w / 2, h, y: Math.max(terrainH(x - Math.cos(a) * len / 2, z - Math.sin(a) * len / 2), terrainH(x, z) - 0.4) }); }
 export function rampH(x, z, y) {
   for (const r of ramps) {
-    const dx = x - r.x, dz = z - r.z; if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
+    const dx = x - r.x, dz = z - r.z; if (Math.abs(dx) > 17 || Math.abs(dz) > 17) continue;
     const l = dx * r.fx + dz * r.fz, w = dx * -r.fz + dz * r.fx; if (Math.abs(l) > r.hl || Math.abs(w) > r.hw) continue;
     const h = r.y + (l + r.hl) / (2 * r.hl) * r.h; if (y > h - 1.1) return h;
   }
@@ -308,3 +308,16 @@ addRamp(620, -40, 200, 12, 6.5, 2.9);
 addRamp(-250, 20, 35, 12, 6.5, 2.8);
 addRamp(...polar(58, 0.93), 150, 12, 7, 2.8);
 addRamp(-720, -20, 280, 12, 6.5, 2.8);
+addRamp(PEAK.x - 5, PEAK.z + 10, 115, 13, 7, 3);                 // off the top of the mountain
+addRamp(AIR.x + 26, AIR.z - 210, 270, 22, 9, 6.5); addRamp(AIR.x - 24, AIR.z + 190, 90, 22, 9, 6.5);
+{ // more jumps beside the country roads, wherever there is a flat run-up and room to land
+  const p = { x: 0, z: 0, tx: 0, tz: 0 }; let n = 0;
+  for (const e of edges) {
+    if (e.type === 1 || e.dead || n >= 16) continue; let last = -400;
+    for (let s = 90; s < e.len - 90 && n < 16; s += 20) for (const side of [1, -1]) {
+      if (s - last < 420) continue; lanePoint(e, 1, s, p, side * (e.hw + 7.5)); const { x, z } = p, tx = p.tx * side, tz = p.tz * side, h = terrainH(x, z); if (h < 4 || inCity(x, z, 40) || inAir(x, z, 20) || inHarbor(x, z)) continue;
+      let ok = ramps.every((q) => Math.hypot(q.x - x, q.z - z) > 170) && SHOPS.every((q) => Math.hypot(q.x - x, q.z - z) > 60) && PLACES.every((q) => Math.hypot(q.x - x, q.z - z) > q.r + 25); for (let d = -45; ok && d <= 70; d += 7) { const a = terrainH(x + tx * d, z + tz * d), b = terrainH(x + tx * (d + 7), z + tz * (d + 7)); if (Math.abs(b - a) > 1.15 || a < 2.5 || Math.abs(terrainH(x + tx * d - tz * 3, z + tz * d + tx * 3) - terrainH(x + tx * d + tz * 3, z + tz * d - tx * 3)) > 1.7) ok = false; }
+      if (ok) { const big = n % 3 === 1; addRamp(x, z, Math.atan2(tz, tx) / D2R, big ? 20 : 12, big ? 8 : 6.5, big ? 5.4 : 3.1); n++; last = s; }
+    }
+  }
+}

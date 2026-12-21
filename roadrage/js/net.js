@@ -1,7 +1,7 @@
 // Finding the others: everyone who has the game open ends up in the same world.
 // One player holds a well-known id at the public PeerJS broker and passes messages on; if that player leaves, another takes over.
 // Messages are arrays: [kind, sender number, ...numbers]. Nothing but numbers is accepted.
-const VER = 'rri2', SLOTS = 3, MAX = 8;
+const VER = 'rri3', SLOTS = 3, MAX = 8;
 const clean = (a, d = 0) => Array.isArray(a) && a.length < 400 && d < 4 && a.every((v, i) => (d === 0 && i === 0 ? typeof v === 'string' && v.length < 8 : typeof v === 'number' ? Number.isFinite(v) : Array.isArray(v) && clean(d >= 0 ? v : v, d + 1)));
 
 export class Net {

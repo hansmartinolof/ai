@@ -212,8 +212,9 @@ body.touch #hint{display:none}
 #steerInfo{top:auto!important;bottom:150px}#touch #mapBtn{width:56px}#touch .mini{font-size:13px}body.short #menuCar{bottom:84px}
 #ammo{position:absolute;left:max(22px,env(safe-area-inset-left));top:182px;font:italic 600 16px var(--display);letter-spacing:.06em;text-shadow:0 1px 6px #000}#ammo b{color:var(--orange);font-size:22px}body.touch #ammo{display:none}
 #bMis{left:max(24px,env(safe-area-inset-left));bottom:168px;width:66px;height:66px;font-size:14px!important;line-height:1.05}#bMis span{font-size:22px;color:#ffb39a}
-#online{position:absolute;right:max(18px,env(safe-area-inset-right));width:clamp(118px,17vw,180px);top:calc(20px + clamp(118px,17vw,180px));text-align:center;font:italic 800 15px var(--display);letter-spacing:.06em;color:#8dffb0;text-shadow:0 1px 6px #000;display:none}
-#menuOn{display:none;margin-top:12px;max-width:36ch;padding:7px 12px;border-left:4px solid #44e06a;background:rgba(13,14,16,.6);font-size:14px;line-height:1.4}
+#online{position:absolute;right:max(18px,env(safe-area-inset-right));width:clamp(118px,17vw,180px);top:calc(20px + clamp(118px,17vw,180px));text-align:center;font:italic 800 15px var(--display);letter-spacing:.06em;color:#8dffb0;text-shadow:0 1px 6px #000}#online[data-s=wait],#online[data-s=alone]{color:var(--dim);font-size:13px}#online[data-s=off],#online[data-s=blocked]{color:#ff8a7a;font-size:13px}
+#menuOn[data-s=wait]{border-color:var(--dim)}#menuOn[data-s=alone]{border-color:#8a9a8e}#menuOn[data-s=off],#menuOn[data-s=blocked]{border-color:#ff4a3a}
+#menuOn{margin-top:12px;max-width:36ch;padding:7px 12px;border-left:4px solid #44e06a;background:rgba(13,14,16,.6);font-size:14px;line-height:1.4}
 .who{position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;pointer-events:none!important;color:var(--c);font:italic 800 16px var(--display);letter-spacing:.04em;white-space:nowrap;text-shadow:0 1px 5px #000,0 0 2px #000}
 .who svg{width:20px;height:20px;filter:drop-shadow(0 1px 4px #000)}.who path{fill:var(--c);stroke:#fff;stroke-width:2.5}.who.edge svg{width:52px;height:52px;animation:nudge .7s infinite alternate ease-in-out}.who.edge{font-size:17px}@keyframes nudge{to{opacity:.65}}
 #menu p.sub{text-shadow:0 1px 8px rgba(0,0,0,.6);color:var(--white)}

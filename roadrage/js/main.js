@@ -113,9 +113,13 @@ const net = new Net({
 });
 ready = true; const me = { play: true, dead: false, age: 0, get x() { return pl.x; }, get y() { return pl.y; }, get z() { return pl.z; }, get vx() { return pl.vx; }, get vz() { return pl.vz; } };
 function shove(nx, nz, dv, up, dmg, punched) { if (state !== 'play' || pl.inv > 0) return; pl.vx += nx * dv; pl.vz += nz * dv; pl.vy = up; pl.y += 0.25; pl.grounded = false; pl.fly = false; pl.airT = 0; pl.yr += rnd(-3, 3); if (punched) audio.punch(true); shake += 1; pl.hit(pl.x - nx * pl.hw, pl.z - nz * pl.hw, nx, nz, 3.2 + dmg / 1.35, 1, 'net'); }
-function refreshOnline() { const q = net.seen.size, a = remotes.active().length; $('online').textContent = q ? `${q + 1} online` : ''; $('online').style.display = q ? 'block' : 'none'; const m = $('menuOn'); m.style.display = q ? 'block' : 'none'; m.textContent = a ? `${a === 1 ? 'En annan spelare är' : a + ' andra spelare är'} på ön just nu. Tryck på Spela så hamnar du där.` : q === 1 ? 'En till har spelet öppet just nu.' : `${q} till har spelet öppet just nu.`; }
+const NETTXT = { wait: 'Ansluter…', alone: 'Ansluten. Du är ensam just nu.', blocked: 'Någon annan är online, men kopplingen går inte fram. Försöker igen.', off: 'Ingen kontakt med servern. Försöker igen. Du kan spela ensam.' }, NETHUD = { wait: 'ansluter', alone: 'ensam online', blocked: 'ingen koppling', off: 'ej ansluten' }; let netKey = '';
+function refreshOnline() {
+  const q = net.seen.size, a = remotes.active().length, s = net.status, k = s + q + '/' + a; if (k === netKey) return; netKey = k; const m = $('menuOn'), o = $('online'); m.dataset.s = o.dataset.s = s; o.textContent = s === 'with' ? `${q + 1} online` : NETHUD[s];
+  m.textContent = s !== 'with' ? NETTXT[s] : a ? `${a === 1 ? 'En annan spelare är' : a + ' andra spelare är'} på ön just nu. Tryck på Spela så hamnar du där.` : q === 1 ? 'En till har spelet öppet just nu.' : `${q} till har spelet öppet just nu.`;
+}
 function netTick(real) {
-  const o = remotes.active(); if (o.length !== others.length) { others = o; refreshOnline(); } else others = o; if (!net.n || !net.seen.size) return; const on = state === 'play' || state === 'wreck', key = [save.car, JSON.stringify(save.paint), JSON.stringify(save.rim), JSON.stringify(save.rimC)].join(); if (key !== lookKey) { lookKey = key; sendLook(); }
+  others = remotes.active(); refreshOnline(); if (!net.n || !net.seen.size) return; const on = state === 'play' || state === 'wreck', key = [save.car, JSON.stringify(save.paint), JSON.stringify(save.rim), JSON.stringify(save.rimC)].join(); if (key !== lookKey) { lookKey = key; sendLook(); }
   if ((sendT -= real) <= 0) { sendT = on ? 0.066 : 1; net.send('s', ...pack(pl, { play: on, paused: paused(), score: sc.score, day: dayT, coop: coop.id })); } if ((carT -= real) <= 0) { carT = 0.12; if (on) { const c = traffic.pack(others); if (c.length) net.send('cars', ...c); } }
   const lead = others.reduce((a, p) => (p.n < net.n && (!a || p.n < a.n) ? p : a), null); if (lead && Math.abs(lead.day - dayT) > 1.5) dayT = lead.day;
 }

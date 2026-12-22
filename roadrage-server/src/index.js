@@ -15,7 +15,7 @@ export default {
     }
     if (url.pathname !== '/') return new Response('Finns inte', { status: 404 });
     const play = `${env.GAME_URL}?server=${url.host}`;
-    return new Response(`<!DOCTYPE html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Road Rage Island, server</title><body style="font:18px/1.5 system-ui;background:#0d0e10;color:#f5efe4;max-width:34em;margin:12vh auto;padding:0 20px"><h1 style="color:#ff5a12">Servern är igång</h1><p>Adress: <b style="user-select:all">${url.host}</b></p><p><a style="display:inline-block;background:#ff5a12;color:#0d0e10;font-weight:800;padding:10px 22px;text-decoration:none" href="${play}">Spela via servern</a></p><p>Skicka adressen till Claude, så blir servern standard för alla som öppnar spelet.</p>`, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return new Response(`<!DOCTYPE html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Road Rage Island, server</title><body style="font:18px/1.5 system-ui;background:#0d0e10;color:#f5efe4;max-width:34em;margin:12vh auto;padding:0 20px"><h1 style="color:#ff5a12">Servern är igång</h1><p>Adress: <b style="user-select:all">${url.host}</b></p><p><a style="display:inline-block;background:#ff5a12;color:#0d0e10;font-weight:800;padding:10px 22px;text-decoration:none" href="${play}">Spela</a></p>`, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   },
 };
 

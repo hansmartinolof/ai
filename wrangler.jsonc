@@ -1,0 +1,13 @@
+{
+  // Server for Road Rage Island. Cloudflare builds this from the root of the repo on every push.
+  "name": "ai",
+  "main": "roadrage-server/src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://hansmartinolof.github.io,http://localhost:8123",
+    "GAME_URL": "https://hansmartinolof.github.io/ai/roadrage/"
+  }
+}

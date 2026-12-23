@@ -226,6 +226,22 @@ body.touch #hint{display:none}
 #steerInfo{top:auto!important;bottom:150px}#touch #mapBtn{width:56px}#touch .mini{font-size:13px}body.short #menuCar{bottom:84px}
 #ammo{position:absolute;left:max(22px,var(--sl));top:182px;font:italic 600 16px var(--display);letter-spacing:.06em;text-shadow:0 1px 6px #000}#ammo b{color:var(--orange);font-size:22px}body.touch #ammo{display:none}
 #bMis{left:max(24px,var(--sl));bottom:168px;width:66px;height:66px;font-size:14px!important;line-height:1.05}#bMis span{font-size:22px;color:#ffb39a}
+/* thumb stick on the left, every button by the right thumb */
+#ctlRow{display:none}body.touch #ctlRow{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:18px;margin:6px 0 16px}#ctlRow .seg button,#sCtl button{padding:11px 6px;font-size:17px}
+#stick,#bBrk,#bNos{display:none}
+body.stick #stick{display:block;position:absolute;left:calc(max(20px,var(--sl)) + 68px);bottom:calc(max(14px,var(--sb)) + 66px);width:0;height:0;pointer-events:none;opacity:.6}#stick.on{opacity:1!important}
+#stick:before{content:'';position:absolute;left:-64px;top:-64px;width:128px;height:128px;border-radius:50%;border:2px solid rgba(245,239,228,.55);background:rgba(13,14,16,.4)}#stick b{position:absolute;left:-29px;top:-29px;width:58px;height:58px;border-radius:50%;background:rgba(245,239,228,.8);border:3px solid var(--orange)}#stick.on b{background:var(--orange);border-color:#fff}
+body.stick #tL span{display:none}body.stick.touch #touch #tR{padding-right:max(20px,var(--sr));padding-bottom:max(18px,var(--sb))}body.stick #tR span{width:88px;height:88px;padding:0;border-radius:50%;display:grid;place-items:center;font-size:19px;letter-spacing:.05em;color:var(--white);border:2px solid rgba(245,239,228,.55);background:rgba(20,120,60,.6)}
+body.stick{--r:max(20px,var(--sr));--b:max(18px,var(--sb))}
+body.stick #act button{left:auto}
+body.stick #bBrk{display:block;right:calc(var(--r) + 100px);bottom:var(--b);width:74px;height:74px;font-size:15px}
+body.stick #bNos{display:block;right:calc(var(--r) + 6px);bottom:calc(var(--b) + 98px);width:62px;height:62px;font-size:14px;background:rgba(42,130,220,.6)}
+body.stick #bBox{right:calc(var(--r) + 80px);bottom:calc(var(--b) + 82px);width:74px;height:74px;font-size:16px}
+body.stick #bFly{right:calc(var(--r) + 186px);bottom:calc(var(--b) + 6px);width:60px;height:60px;font-size:15px}
+body.stick #bMis{right:calc(var(--r) + 162px);bottom:calc(var(--b) + 82px);width:62px;height:62px}
+body.stick.touch #voice{right:auto;left:max(18px,var(--sl));top:138px;width:auto}body.stick.touch #coachSkip{right:auto;left:max(18px,var(--sl));top:182px;width:auto;padding-left:0}
+@media (orientation:landscape) and (max-height:350px){body.stick.touch{--b:max(8px,var(--sb))}body.stick.touch #mini,body.stick.touch #online{width:104px}body.stick.touch #online{top:122px}body.stick.touch #touch #tR{padding-bottom:var(--b)}}
+@media (orientation:landscape) and (max-width:700px){body.stick.touch #gauge{width:128px}body.stick #bFly{right:calc(var(--r) + 180px)}}
 body[data-ui=play] #voice{display:flex}
 #voice{inset:auto;position:absolute;right:max(18px,var(--sr));top:calc(42px + clamp(118px,17vw,180px));width:clamp(118px,17vw,180px);justify-content:center;gap:8px}
 #voice button{height:42px;min-width:56px;padding:0 7px;display:flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:var(--glass);font:italic 800 13px var(--display);color:var(--dim)}#voice.alone{opacity:.55}
@@ -270,8 +286,9 @@ body[data-ui=play] #voice{display:flex}
 
 <div id="touch" class="layer">
   <div id="tL" class="zone" data-k="tBrake"><span>BROMS</span></div><div id="tR" class="zone" data-k="tGas"><span>GAS</span></div>
+  <div id="stick"><b></b></div>
   <div id="steerInfo"></div>
-  <div id="act"><button id="bBox">BOXA</button><button id="bMis">MISSIL<br><span id="ammoB">3</span></button><button id="bFly">FLYG</button></div>
+  <div id="act"><button id="bBox">BOXA</button><button id="bMis">MISSIL<br><span id="ammoB">3</span></button><button id="bFly">FLYG</button><button id="bBrk">BROMS</button><button id="bNos">NITRO</button></div>
   <button id="pauseBtn" class="mini" aria-label="Paus">II</button><button id="camBtn" class="mini" aria-label="Byt kamera">CAM</button><button id="mapBtn" class="mini" aria-label="Karta">KART</button>
 </div>
 
@@ -308,6 +325,7 @@ body[data-ui=play] #voice{display:flex}
     <div class="set">
       <label for="sMusic">Musik</label><input type="range" id="sMusic" min="0" max="100">
       <label for="sSfx">Ljudeffekter</label><input type="range" id="sSfx" min="0" max="100">
+      <span>Styrning på telefon</span><div class="seg" id="sCtl"><button data-v="tilt">Gyro</button><button data-v="stick">Joystick</button></div>
       <span>Grafik</span><div class="seg" id="sGfx"><button data-v="auto">Auto</button><button data-v="low">Låg</button><button data-v="med">Medel</button><button data-v="high">Hög</button></div>
       <span>Rörelseoskärpa</span><div class="seg" id="sBlur"><button data-v="1">På</button><button data-v="0">Av</button></div>
       <span>Kameraskakningar</span><div class="seg" id="sShake"><button data-v="1">På</button><button data-v="0">Av</button></div>
@@ -328,7 +346,7 @@ body[data-ui=play] #voice{display:flex}
 <div id="map" class="layer"><canvas id="bigmap" width="1082" height="1082"></canvas><div id="mapInfo"></div></div>
 
 <div id="pause" class="layer panel center">
-  <div class="card"><h2>Paus</h2><div class="row"><button class="btn pri" id="pResume">Fortsätt</button><button class="btn" id="pMap">Karta</button><button class="btn" id="pHelp">Så spelar du</button><button class="btn" id="pSettings">Inställningar</button><button class="btn" id="pMenu">Avsluta rundan</button></div></div></div>
+  <div class="card"><h2>Paus</h2><div id="ctlRow"><span>Styrning</span><div class="seg" id="pCtl"><button data-v="tilt">Gyro</button><button data-v="stick">Joystick</button></div></div><div class="row"><button class="btn pri" id="pResume">Fortsätt</button><button class="btn" id="pMap">Karta</button><button class="btn" id="pHelp">Så spelar du</button><button class="btn" id="pSettings">Inställningar</button><button class="btn" id="pMenu">Avsluta rundan</button></div></div></div>
 
 <div id="over" class="layer panel center">
   <div class="card"><div class="lbl">Rundan är slut</div><div id="overNew"></div><div class="num" id="overScore">0</div>

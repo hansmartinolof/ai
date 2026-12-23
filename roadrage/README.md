@@ -8,7 +8,8 @@ Fristående webbläsarspel, spelas på https://hansmartinolof.github.io/ai/roadr
 | `js/world.js` | Allt som ritas av ön: terräng, vägar, stad, landmärken, träd, krossbara saker |
 | `js/vehicle.js` | Spelarens bil: fysik, skador och bucklor, flygläge, boxhandske |
 | `js/traffic.js` | Trafik, road rage, biltjuven, krockar mellan bilar |
-| `js/missions.js` | Sex uppdragstyper, ljuspelare, ringar |
+| `js/missions.js` | Uppdrag: ljuspelare på marken och ringar i luften |
+| `js/skyops.js` | Flyguppdragen: ballonger, tårtbomber, drönare, paket, lågflygning, landning |
 | `js/net.js` | Ihopkoppling via PeerJS (WebRTC). En spelare är värd, en annan tar över om värden lämnar |
 | `js/voice.js` | Röstchatt med avstånd: inspelning, packning, uppspelning |
 | `js/remote.js` | De andra spelarnas bilar, namnskyltar och pilar |

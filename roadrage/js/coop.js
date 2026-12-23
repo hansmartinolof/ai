@@ -7,16 +7,24 @@ import { edges, terrainH, groundH, nearestRoad, lanePoint, route, inCity, ramps,
 const T = [{ name: 'PARKÖRNING', text: 'Båda ska genom varje port', color: '#22e0ff' }, { name: 'STORSAMLING', text: 'Dela upp er och hämta alla lådor', color: '#44e06a' }, { name: 'STOPPA TRANSPORTEN', text: 'Slå ut lastbilen tillsammans', color: '#ffc21a' }, { name: 'RASERIVÅG', text: 'Slå ut åtta rasande förare ihop', color: '#ff2a6a' },
   { name: 'FASTKEDJADE', text: 'Ni sitter ihop. Ta er genom portarna', color: '#c9d2da' }, { name: 'BOMBEN', text: 'Kör intill varandra och passa bomben, sedan till målet', color: '#ff5a12' }, { name: 'JÄTTEBOLLEN', text: 'Gör tre mål, valfritt mål', color: '#ffffff' },
   { name: 'LIVVAKT', text: 'Få kungen välbehållen till målet', color: '#ffd21a' }, { name: 'SYNKHOPP', text: 'Var i luften samtidigt, från ramper', color: '#ff8ad8' }, { name: 'FORMATIONSFLYGNING', text: 'Flyg nära varandra', color: '#b48cff' }];
-const WHY = ['Bättre lycka nästa gång', 'Tiden tog slut', 'Bomben smällde', 'Kungen klarade sig inte', 'Medspelaren lämnade ön'], GOAL = { 2: 1, 3: 8, 5: 5, 6: 3, 7: 1, 8: 4, 9: 20 }, FUSE = 14, FIELD = { x: AIR.x, z: AIR.z - 95, l: 60, w: 24, g: 8 }, BR = 2.3;
+const CO = '#22e0ff', WHY = ['Bättre lycka nästa gång', 'Tiden tog slut', 'Bomben smällde', 'Kungen klarade sig inte', 'Medspelaren lämnade ön'], GOAL = { 2: 1, 3: 8, 5: 5, 6: 3, 7: 1, 8: 4, 9: 20 }, FUSE = 14, FIELD = { x: AIR.x, z: AIR.z - 95, l: 60, w: 24, g: 8 }, BR = 2.3;
 export const isGate = (t) => t === 0 || t === 4;
 const lp = { x: 0, z: 0, tx: 0, tz: 0 }, r1 = (v) => Math.round(v * 10) / 10;
 
+// A signpost that floats over a marker: name, distance and that it takes two.
+class Sign {
+  constructor(scene) { const c = document.createElement('canvas'); c.width = 512; c.height = 176; this.g = c.getContext('2d'); this.t = new THREE.CanvasTexture(c); this.t.colorSpace = THREE.SRGBColorSpace; this.s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.t, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false })); this.s.center.set(0.5, 0); this.s.renderOrder = 8; this.s.visible = false; scene.add(this.s); this.k = ''; }
+  draw(name, d, on) {
+    const k = name + d + on; if (k === this.k) return; this.k = k; const g = this.g, f = (z) => `italic 900 ${z}px "Saira Condensed","Arial Narrow",Arial,sans-serif`; g.clearRect(0, 0, 512, 176); g.fillStyle = 'rgba(13,14,16,.86)'; g.fillRect(4, 4, 504, 140); g.fillStyle = on ? CO : '#8b979e'; g.fillRect(4, 4, 504, 44); g.beginPath(); g.moveTo(232, 144); g.lineTo(280, 144); g.lineTo(256, 174); g.fill(); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#0d0e10'; g.font = f(34); g.fillText(on ? `PARUPPDRAG · ${d} m` : 'KRÄVER TVÅ SPELARE', 256, 28); g.fillStyle = '#fff'; let z = 72; g.font = f(z); while (g.measureText(name).width > 480 && z > 30) g.font = f(z -= 3); g.fillText(name, 256, 98); this.t.needsUpdate = true;
+  }
+}
 export class Coop {
   constructor(scene, api, beamMat) {
     this.api = api; this.id = 1; this.m = null; this.path = []; this.pathT = 0; const g = new THREE.CylinderGeometry(1, 1, 1, 28, 1, true).translate(0, 0.5, 0);
     this.beams = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(g, beamMat(0xffffff)); m.visible = false; m.frustumCulled = false; m.renderOrder = 4; scene.add(m); return m; });
     this.boxes = []; for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.7, 1.7), new THREE.MeshStandardMaterial({ color: 0x44e06a, emissive: 0x1f8a3a, emissiveIntensity: 1.3, roughness: 0.4 })); m.visible = false; scene.add(m); this.boxes.push(m); }
-    this.others = []; this.props(scene);
+    this.others = []; this.signs = [0, 1, 2, 3].map(() => new Sign(scene)); this.near = null; this.alone = 0; this.props(scene);
   }
   props(scene) {
     const std = (o) => new THREE.MeshStandardMaterial(o), add = (g, m) => { const q = new THREE.Mesh(g, m); q.visible = false; q.castShadow = true; scene.add(q); return q; };
@@ -98,6 +106,7 @@ export class Coop {
     this.others = others;
     const { pl, net, traffic, cam } = this.api, near = (x, z, r) => Math.hypot(x - pl.x, z - pl.z) < r, m = this.m, on = others.length > 0; for (const o of others) if (!m && o.coop > this.id && o.coop < 1e6) this.id = o.coop;
     if (!m && on && live) for (const s of this.spots()) if (near(s.x, s.z, 7.5)) { this.begin(s); break; }
+    if (!m && !on && live && (this.alone -= dt) <= 0) for (const s of this.spots()) if (near(s.x, s.z, 9)) { this.alone = 10; this.api.toast('PARUPPDRAG <b>be en kompis öppna spelet, så kan ni köra det ihop</b>', 0, true); break; }
     if (m) {
       m.left -= dt; if (m.type >= 4 && this.special(m, dt, time, live)) return; if (isGate(m.type)) { const p = m.pts[m.i], mine = m.pass.get(net.n) ?? -1; if (live && p && mine < m.i && near(p[0], p[1], 10)) { this.gate(net.n, m.i); net.send('cogate', m.id, m.i); this.api.sound(); if (others.some((o) => (m.pass.get(o.n) ?? -1) < m.i)) this.api.toast('VÄNTA PÅ DIN MEDSPELARE', 0); } if (p && (m.pass.get(net.n) ?? -1) >= m.i && others.every((o) => (m.pass.get(o.n) ?? -1) >= m.i)) { m.i++; this.pathT = 0; this.api.sound(true); } m.n = m.i; if (m.i >= m.goal) return this.finish(true); }
       if (m.type === 1) { if (live) m.pts.forEach((p, i) => { if (!m.got.has(i) && near(p[0], p[1], 4)) { m.got.add(i); net.send('cobox', m.id, i); this.pathT = 0; this.api.sound(true); } }); m.n = m.got.size; if (m.n >= m.goal) return this.finish(true); }
@@ -105,10 +114,18 @@ export class Coop {
       if (m.type === 3) { if (m.n >= 8) return this.finish(true); if (live && (m.sp -= dt) <= 0) { m.sp = 6; if (traffic.count('rage') < 2) traffic.spawnRager(pl, cam, ['sedan', 'suv', 'sport', 'van'][Math.floor(Math.random() * 4)]); } }
       if (m.left <= 0) return this.finish(false, net.host);
     }
-    const t = this.target(); if ((this.pathT -= dt) <= 0) { this.pathT = 1.5; this.path = t && this.m ? route(pl.x, pl.z, t.x, t.z) : []; if (this.m && [6, 9].includes(this.m.type)) this.path = []; }
-    const L = this.m ? (isGate(this.m.type) && t ? [t] : [5, 7].includes(this.m.type) ? [{ x: this.m.pts[0][0], z: this.m.pts[0][1] }] : []) : on ? this.spots() : []; this.beams.forEach((b, i) => { const p = L[i]; b.visible = !!p; if (!p) return; const d = Math.hypot(p.x - pl.x, p.z - pl.z), k = Math.max(1, d / 240); b.position.set(p.x, terrainH(p.x, p.z) - 0.3, p.z); b.scale.set(7 * k, 46 * k, 7 * k); b.material.uniforms.c.value.set(this.m ? 0x22e0ff : 0xffffff); b.material.uniforms.t.value = time * 2; });
+    const t = this.target(); if ((this.pathT -= dt) <= 0) { this.pathT = 1.5; { const h = t && this.m ? t : on && !this.m ? this.closest() : null; this.path = h ? route(pl.x, pl.z, h.x, h.z) : []; } if (this.m && [6, 9].includes(this.m.type)) this.path = []; }
+    const L = this.m ? (isGate(this.m.type) && t ? [t] : [5, 7].includes(this.m.type) ? [{ x: this.m.pts[0][0], z: this.m.pts[0][1] }] : []) : this.spots(), lit = !!this.m || on, busy = this.api.busy(); this.near = !this.m && on ? this.closest() : null; this.beams.forEach((b, i) => { const p = L[i]; b.visible = !!p; if (!p) return; const d = Math.hypot(p.x - pl.x, p.z - pl.z), k = Math.max(1, d / 240); b.position.set(p.x, terrainH(p.x, p.z) - 0.3, p.z); const w = (this.m ? 7 : lit ? 8 + Math.sin(time * 4) * 0.8 : 4) * k; b.scale.set(w, (this.m ? 46 : lit ? 80 : 22) * k, w); b.material.uniforms.c.value.set(lit ? 0x22e0ff : 0x5a7c8a); b.material.uniforms.t.value = time * 2; });
     this.boxes.forEach((b, i) => { const p = this.m && this.m.type === 1 && this.m.pts[i]; b.visible = !!p && !this.m.got.has(i); if (b.visible) { b.position.set(p[0], groundH(p[0], p[1], 999) + 1.5 + Math.sin(time * 3 + i) * 0.2, p[1]); b.rotation.y = time * 1.5; } });
   }
-  icons(on) { const o = [], m = this.m; if (m && m.type === 8) for (const q of ramps) o.push([q.x, q.z, '#ff8ad8', '▲']); if (!m) { if (on) for (const s of this.spots()) o.push([s.x, s.z, '#ffffff', '2']); return o; } if (m.type === 1) m.pts.forEach((p, i) => { if (!m.got.has(i)) o.push([p[0], p[1], T[1].color, '']); }); else { const t = this.target(); if (t) o.push([t.x, t.z, m.T.color, '★']); } return o; }
+  closest() { const { pl } = this.api; return this.spots().reduce((a, s) => (!a || Math.hypot(s.x - pl.x, s.z - pl.z) < Math.hypot(a.x - pl.x, a.z - pl.z) ? s : a), null); }
+  // drawn after the camera has moved; far signs are pulled in so that they stay readable
+  drawSigns(cam, show) {
+    const on = this.others.length > 0, S = this.m || !show || this.api.busy() ? [] : this.spots(); this.signs.forEach((q, i) => { const s = S[i]; if (!s) { q.s.visible = false; return; } const dx = s.x - cam.x, dz = s.z - cam.z, d = Math.hypot(dx, dz), first = s === this.near; q.s.visible = on ? first || d < 900 : d < 160; if (!q.s.visible) return;
+      const { pl } = this.api; q.draw(T[s.type].name, Math.round(Math.hypot(s.x - pl.x, s.z - pl.z) / 10) * 10, on); const k = Math.min(1, 300 / d), y = terrainH(s.x, s.z) + 5 + d * 0.015, w = Math.max(13, d * k * (first ? 0.34 : 0.24)); q.s.position.set(cam.x + dx * k, cam.y + (y - cam.y) * k, cam.z + dz * k); q.s.scale.set(w, w * 176 / 512, 1); q.s.material.opacity = first ? 1 : 0.8; });
+  }
+  // shown at the top of the screen between missions
+  hint() { const s = this.near; return s && { name: 'PARUPPDRAG', text: T[s.type].name, left: -1, n: 0, goal: 1, color: CO, at: s }; }
+  icons(on) { const o = [], m = this.m; if (m && m.type === 8) for (const q of ramps) o.push([q.x, q.z, '#ff8ad8', '▲']); if (!m) { for (const s of this.spots()) o.push([s.x, s.z, on ? CO : '#7d888e', '2', on ? 1.45 : 0.9, T[s.type].name]); return o; } if (m.type === 1) m.pts.forEach((p, i) => { if (!m.got.has(i)) o.push([p[0], p[1], T[1].color, '']); }); else { const t = this.target(); if (t) o.push([t.x, t.z, m.T.color, '★']); } return o; }
   line() { const m = this.m; if (!m) return null; const v = this.truck(); return { name: m.T.name, text: m.type === 2 && v ? `${m.T.text} · ${Math.max(0, Math.round(v.hp / 9.5))}% kvar` : m.type === 4 && !m.tied ? 'Kör ihop för att kedjas fast' : m.type === 5 ? (m.hold === this.api.net.n ? (m.n >= m.goal ? 'Du har den, till målet' : 'Du har den, passa') : 'Kör nära medspelaren') + ` · smäller om ${Math.max(0, Math.ceil(m.fuse))}` : m.type === 7 && this.who(m.own) ? `Kungens bil ${Math.ceil(this.who(m.own).hp)}%` : m.type === 9 && m.close ? 'Bra, håll ihop' : m.T.text, left: Math.max(0, m.left), n: m.n, goal: m.goal, color: m.T.color }; }
 }

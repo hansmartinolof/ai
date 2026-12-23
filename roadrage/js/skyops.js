@@ -9,7 +9,7 @@ export const SKY = {
   drop: { name: 'TÅRTBOMBNING', color: 0xffa04a, wings: true, text: 'Flyg över målen och släpp tårtor med BOXA' },
   dog: { name: 'LUFTSTRID', color: 0xff3a1a, wings: true, sky: true, text: 'Skjut ner drönarna med missiler' },
   catch: { name: 'PAKETREGN', color: 0x44e06a, wings: true, sky: true, text: 'Fånga paketen innan de landar' },
-  low: { name: 'LÅGFLYGNING', color: 0x22e0ff, wings: true, sky: true, text: 'Flyg under 12 meters höjd' },
+  low: { name: 'LÅGFLYGNING', color: 0xa8ff2a, wings: true, sky: true, text: 'Flyg under 12 meters höjd' },
   land: { name: 'PRECISIONSLANDNING', color: 0xffd21a, wings: true, sky: true, text: 'Landa i den gula ringen' },
 };
 const rnd = (a, b) => a + Math.random() * (b - a), lp = { x: 0, z: 0, tx: 0, tz: 0 }, R_DROP = 13, R_LAND = 20, LOW = 12, ROADS = edges.filter((e) => e.type === 0 && !e.dead && e.len > 160);

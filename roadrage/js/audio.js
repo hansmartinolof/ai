@@ -45,7 +45,7 @@ export class GameAudio {
 
   // st: { rpm, load, speed (0..1), slip, nitro, scrape, tunnel, on }
   update(st, dt) {
-    const c = this.ctx; if (!c) return; const t = c.currentTime, set = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
+    const c = this.ctx; if (!c) return; if (this.duck !== st.duck) { this.duck = st.duck; this.master.gain.setTargetAtTime(st.duck ? 0.42 : 0.9, c.currentTime, st.duck ? 0.08 : 0.35); } const t = c.currentTime, set = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
     const on = st.on ? 1 : 0, f = st.rpm / 60 * 3;
     set(this.e1.frequency, f); set(this.e2.frequency, f * 0.5); set(this.e3.frequency, f * 2.01);
     set(this.engLP.frequency, 350 + st.load * 3200 + st.rpm * 0.22);

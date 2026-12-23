@@ -10,6 +10,7 @@ Fristående webbläsarspel, spelas på https://hansmartinolof.github.io/ai/roadr
 | `js/traffic.js` | Trafik, road rage, biltjuven, krockar mellan bilar |
 | `js/missions.js` | Sex uppdragstyper, ljuspelare, ringar |
 | `js/net.js` | Ihopkoppling via PeerJS (WebRTC). En spelare är värd, en annan tar över om värden lämnar |
+| `js/voice.js` | Röstchatt med avstånd: inspelning, packning, uppspelning |
 | `js/remote.js` | De andra spelarnas bilar, namnskyltar och pilar |
 | `js/coop.js` | Uppdrag för två eller fler |
 | `js/combat.js` | Missiler, stora explosioner, saker att fånga i luften |

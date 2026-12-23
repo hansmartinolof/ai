@@ -214,10 +214,10 @@ body.short .toast{font-size:19px}body.short .toast.big{font-size:27px}
 #coach{position:absolute;left:50%;top:23%;transform:translateX(-50%);display:none;text-align:center;background:rgba(13,14,16,.78);border-bottom:4px solid var(--orange);padding:12px 26px 13px;min-width:290px;max-width:min(460px,60%);pointer-events:none!important}#coach.on{display:block}
 #coach i{position:absolute;right:10px;top:7px;font:600 12px var(--body);color:var(--dim)}#coach b{display:block;font:italic 800 27px/1 var(--display);color:var(--orange);text-transform:uppercase}#coach b.ok{color:#5df08a}#coach p{font-size:17px;margin-top:7px;line-height:1.45}#coach small{display:block;margin-top:5px;font-size:13px;color:rgba(245,239,228,.75)}
 #coach em,.txt em{font:italic 800 1em var(--display);letter-spacing:.04em;color:#ffb39a}#coach kbd{font-size:16px;padding:2px 9px}
-#coachSkip{display:none;position:absolute;right:max(18px,var(--sr));width:clamp(118px,17vw,180px);text-align:center;top:calc(44px + clamp(118px,17vw,180px));font-size:13px;text-decoration:underline;color:var(--white);padding:8px 14px;text-shadow:0 1px 5px #000}#coach.on:has(i)+#coachSkip{display:block}
+#coachSkip{display:none;position:absolute;right:max(18px,var(--sr));width:clamp(118px,17vw,180px);text-align:center;top:calc(90px + clamp(118px,17vw,180px));font-size:13px;text-decoration:underline;color:var(--white);padding:8px 14px;text-shadow:0 1px 5px #000}#coach.on:has(i)+#coachSkip{display:block}
 body:not(.short) h1{font-size:min(9.5vw,15vh,132px)}body:not(.short) nav button{font-size:min(2.6vw,3.9vh,30px)}body:not(.short) nav button.go{font-size:min(5vw,8vh,64px)}
 @media (min-width:900px){body:not(.short) #help .card{width:820px}body:not(.short) #helpList{grid-template-columns:auto 1fr auto 1fr;gap:9px 20px}}
-@media (min-width:1500px) and (min-height:760px){#score,#dmg,#ammo,#hint{zoom:1.3}#coach p{font-size:21px}#coach b{font-size:34px}#coach small{font-size:16px}#coach{max-width:640px;min-width:420px}#mini,#online,#coachSkip{width:240px}#online{top:260px;font-size:18px}#coachSkip{top:290px;font-size:16px}#gauge{width:290px}}
+@media (min-width:1500px) and (min-height:760px){#score,#dmg,#ammo,#hint{zoom:1.3}#coach p{font-size:21px}#coach b{font-size:34px}#coach small{font-size:16px}#coach{max-width:640px;min-width:420px}#mini,#online,#coachSkip,#voice{width:240px}#voice{top:290px}#online{top:260px;font-size:18px}#coachSkip{top:342px;font-size:16px}#gauge{width:290px}}
 body.short #coach{top:25%;padding:8px 20px 9px}body.short #coach b{font-size:22px}body.short #coach p{font-size:15px;margin-top:4px}body.short #coach small{font-size:12px;margin-top:3px}
 body:has(#coach.on) #toasts{top:52%}body:has(#coach.on) #steerInfo{display:none}
 #helpList{display:grid;grid-template-columns:auto 1fr;gap:7px 22px;margin:16px 0;font-size:15px;align-items:center}#helpList span{color:var(--dim)}.txt{font-size:14px;line-height:1.5;margin-bottom:16px}#helpList em{font:italic 800 1em var(--display)}body.short #helpList{grid-template-columns:auto 1fr auto 1fr;gap:4px 14px;font-size:12.5px;margin:8px 0}body.short .txt{font-size:12.5px;margin-bottom:8px}body.short #help .card{width:min(760px,100%)}
@@ -226,6 +226,11 @@ body.touch #hint{display:none}
 #steerInfo{top:auto!important;bottom:150px}#touch #mapBtn{width:56px}#touch .mini{font-size:13px}body.short #menuCar{bottom:84px}
 #ammo{position:absolute;left:max(22px,var(--sl));top:182px;font:italic 600 16px var(--display);letter-spacing:.06em;text-shadow:0 1px 6px #000}#ammo b{color:var(--orange);font-size:22px}body.touch #ammo{display:none}
 #bMis{left:max(24px,var(--sl));bottom:168px;width:66px;height:66px;font-size:14px!important;line-height:1.05}#bMis span{font-size:22px;color:#ffb39a}
+body[data-ui=play] #voice{display:flex}
+#voice{inset:auto;position:absolute;right:max(18px,var(--sr));top:calc(42px + clamp(118px,17vw,180px));width:clamp(118px,17vw,180px);justify-content:center;gap:8px}
+#voice button{height:42px;min-width:56px;padding:0 7px;display:flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:var(--glass);font:italic 800 13px var(--display);color:var(--dim)}#voice.alone{opacity:.55}
+#voice svg{width:21px;height:21px;fill:currentColor}#voice .l{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#voice .x{stroke:#ff5a4a;stroke-width:2.6;stroke-linecap:round}#voice .on{color:var(--white);border-color:rgba(245,239,228,.5)}#voice .on .x{display:none}#voice .talk{background:rgba(40,170,90,.75);border-color:#9dffc0}
+.who em{display:none;font:800 12px var(--display);letter-spacing:.08em;color:#0d0e10;background:#8dffb0;padding:0 7px}.who.talk em{display:block}
 #online{position:absolute;right:max(18px,var(--sr));width:clamp(118px,17vw,180px);top:calc(20px + clamp(118px,17vw,180px));text-align:center;font:italic 800 15px var(--display);letter-spacing:.06em;color:#8dffb0;text-shadow:0 1px 6px #000}#online[data-s=wait],#online[data-s=alone]{color:var(--dim);font-size:13px}#online[data-s=off],#online[data-s=blocked]{color:#ff8a7a;font-size:13px}
 #menuOn[data-s=wait]{border-color:var(--dim)}#menuOn[data-s=alone]{border-color:#8a9a8e}#menuOn[data-s=off],#menuOn[data-s=blocked]{border-color:#ff4a3a}
 #menuOn{margin-top:12px;max-width:36ch;padding:7px 12px;border-left:4px solid #44e06a;background:rgba(13,14,16,.6);font-size:14px;line-height:1.4}
@@ -260,7 +265,7 @@ body.touch #hint{display:none}
     <div id="fuel" title="Flygbränsle"><i id="fuelBar"></i></div>
   </div>
   <div id="coach"></div><button id="coachSkip">Hoppa över guiden</button>
-  <div id="hint"><span><kbd>W</kbd><kbd>S</kbd> gas, broms</span><span><kbd>A</kbd><kbd>D</kbd> sväng</span><span><kbd>Shift</kbd> nitro</span><span><kbd>E</kbd> boxa</span><span><kbd>R</kbd> missil</span><span><kbd>Q</kbd> flyg</span><span><kbd>M</kbd> karta</span><span><kbd>H</kbd> dölj</span></div>
+  <div id="hint"><span><kbd>W</kbd><kbd>S</kbd> gas, broms</span><span><kbd>A</kbd><kbd>D</kbd> sväng</span><span><kbd>Shift</kbd> nitro</span><span><kbd>E</kbd> boxa</span><span><kbd>R</kbd> missil</span><span><kbd>Q</kbd> flyg</span><span><kbd>V</kbd> mikrofon</span><span><kbd>B</kbd> hör andra</span><span><kbd>M</kbd> karta</span><span><kbd>H</kbd> dölj</span></div>
 </div>
 
 <div id="touch" class="layer">
@@ -269,6 +274,8 @@ body.touch #hint{display:none}
   <div id="act"><button id="bBox">BOXA</button><button id="bMis">MISSIL<br><span id="ammoB">3</span></button><button id="bFly">FLYG</button></div>
   <button id="pauseBtn" class="mini" aria-label="Paus">II</button><button id="camBtn" class="mini" aria-label="Byt kamera">CAM</button><button id="mapBtn" class="mini" aria-label="Karta">KART</button>
 </div>
+
+<div id="voice" class="layer"><button id="vMic" aria-label="Mikrofon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Z"/><path class="l" d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/><path class="x" d="M3 3 21 21"/></svg><span>AV</span></button><button id="vHear" class="on" aria-label="Hör andra spelare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z"/><path class="l" d="M16.5 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/><path class="x" d="M3 3 21 21"/></svg><span>PÅ</span></button></div>
 
 <div id="menu" class="layer">
   <header><h1>ROAD RAGE <i>ISLAND</i></h1><p class="sub">Utforska ön, ta uppdrag och boxa bort arga bilister. Laga bilen i en verkstad innan den ger upp.</p><p id="menuOn"></p></header>

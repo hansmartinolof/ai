@@ -1,9 +1,10 @@
 // Finding the others: everyone who has the game open ends up in the same world.
 // One player holds a well-known id at the public PeerJS broker and passes messages on; if that player leaves, another takes over.
-// Messages are arrays: [kind, sender number, ...numbers]. Nothing but numbers is accepted.
+// Messages are arrays: [kind, sender number, ...numbers]. Nothing but numbers is accepted, except packed speech in 'v'.
 import { SERVER } from './config.js';
 const VER = 'rri3', SLOTS = 3, MAX = 8;
-const clean = (a, d = 0) => Array.isArray(a) && a.length < 400 && d < 4 && a.every((v, i) => (d === 0 && i === 0 ? typeof v === 'string' && v.length < 8 : typeof v === 'number' ? Number.isFinite(v) : Array.isArray(v) && clean(d >= 0 ? v : v, d + 1)));
+const sound = (a) => a.length === 4 && Number.isInteger(a[1]) && Number.isInteger(a[2]) && typeof a[3] === 'string' && a[3].length < 700 && /^[A-Za-z0-9+/]+=*$/.test(a[3]);
+const clean = (a, d = 0) => (d === 0 && Array.isArray(a) && a[0] === 'v' ? sound(a) : Array.isArray(a) && a.length < 400 && d < 4 && a.every((v, i) => (d === 0 && i === 0 ? typeof v === 'string' && v.length < 8 : typeof v === 'number' ? Number.isFinite(v) : Array.isArray(v) && clean(v, d + 1))));
 
 export class Net {
   constructor(cb) { this.cb = cb; this.n = 0; this.host = false; this.peer = null; this.conns = new Map(); this.up = null; this.on = false; this.gen = 0; this.slot = 0; this.err = ''; this.seen = new Set(); this.ws = null; this.out = []; this.fails = 0; this.room = 1; }

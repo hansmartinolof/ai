@@ -2,7 +2,7 @@
 // so it works on every network the game works on. Nothing is sent while the microphone is off, nobody is near, or you are silent.
 import { clamp } from './util.js';
 
-export const NEAR = 14, FAR = 95, RATE = 16000, FRAME = 960;      // metres; samples per packet (60 ms)
+export const NEAR = 90, FAR = 600, RATE = 16000, FRAME = 960;      // metres; samples per packet (60 ms)
 export const loudness = (d) => (d <= NEAR ? 1 : d >= FAR ? 0 : Math.pow(1 - (d - NEAR) / (FAR - NEAR), 1.7));
 
 // ---------- IMA ADPCM ----------

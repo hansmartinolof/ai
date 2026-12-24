@@ -45,6 +45,8 @@ button:focus-visible{outline:4px solid #fff;outline-offset:2px}
 #boss div{height:20px;border-radius:10px;background:#6a160c;border:3px solid #fff;margin-top:3px;overflow:hidden}
 #boss i{display:block;height:100%;background:#ff5a3c;width:100%}
 #cnt{position:fixed;left:0;top:0;font-size:32px;color:#fff;-webkit-text-stroke:7px var(--blue);paint-order:stroke fill;will-change:transform}
+#warn{position:fixed;left:0;top:0;width:54px;height:54px;border-radius:50%;background:var(--red);border:4px solid #fff;color:#fff;font:400 40px/46px "Lilita One",sans-serif;text-align:center;animation:wn .28s steps(2) infinite;will-change:transform}
+@keyframes wn{50%{background:#ffd02e;color:var(--navy)}}
 #low{position:fixed;left:14px;right:14px;bottom:14px;display:flex;justify-content:center;gap:8px}
 #ape{background:#c2410c}
 #ban{position:fixed;left:10px;right:10px;top:22%;text-align:center;font-size:clamp(38px,11vw,76px);line-height:1;color:var(--bc,#ffd02e);-webkit-text-stroke:12px var(--navy);paint-order:stroke fill;opacity:0;transform:rotate(-3deg)}
@@ -68,6 +70,7 @@ button:focus-visible{outline:4px solid #fff;outline-offset:2px}
   <div id="boss" hidden><span id="bname"></span><div><i id="bhp"></i></div></div>
   <div id="ban"></div>
   <div id="cnt" hidden></div>
+  <div id="warn" hidden>!</div>
   <div id="low"><div id="wep" class="pill" hidden></div><div id="ape" class="pill" hidden></div></div>
 </div>
 
@@ -121,7 +124,7 @@ try{Object.assign(save,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}};
 
 /* ================= Balans ================= */
-const HALF=5,SPEED=7.5,DRAW=48,RANGE=36,FAR=92;
+const HALF=5,SPEED=9.2,DRAW=48,RANGE=36,FAR=92;
 const WEP=[ // col = spårljusets färg
   {n:'Slangbella',  dmg:1,  rate:2.2,sp:42,col:[.55,.55,.6],w:.13,l:.9},
   {n:'Ärtbössa',    dmg:1,  rate:4.2,sp:50,col:[.45,.95,.2],w:.11,l:1.3},
@@ -183,12 +186,13 @@ const SFX={
   coin:()=>{tone(1320,1760,.07,.08,'triangle')},
   zap:()=>{tone(2200,300,.3,.25,'sawtooth',0,bus);nz(.3,.5,'highpass',2000,5000,0,bus)},
   tele:()=>{tone(300,900,.35,.12,'square')},
+  warn:()=>{for(let i=0;i<3;i++)tone(1250,1250,.08,.22,'square',i*.13)},
   roar:()=>{for(const d of[1,1.02,.75])tone(110*d,44*d,1.1,.4,'sawtooth',0,bus);nz(1,.6,'bandpass',600,220,0,bus,1.2)},
   win:()=>{[262,330,392,523,659,784].forEach((f,i)=>tone(f,f,.3,.14,'triangle',i*.1));tone(65,65,1.2,.4,'sawtooth',.5,bus)},
   lose:()=>{[330,262,208,131].forEach((f,i)=>tone(f,f*.96,.4,.16,'sawtooth',i*.2))},
   buy:()=>{tone(660,1320,.14,.16,'triangle')}
 };
-const GAP={shot:[.11,.06,.15,.2,.2],pop:.05,hurt:.08,ape:.08,boom:.14,coin:.05,tele:.2};
+const GAP={shot:[.11,.06,.15,.2,.2],pop:.05,hurt:.08,ape:.08,boom:.14,coin:.05,tele:.2,warn:.3};
 function sfx(k){if(!ac||save.mute||G.silent)return;const n=ac.currentTime,g=k==='shot'?GAP.shot[G.w]:GAP[k]||.1;if(n-(last[k]||-9)<g)return;last[k]=n;try{SFX[k]()}catch(e){}}
 const buzz=p=>{try{!G.silent&&navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 const BASS=[55,0,55,110,0,55,0,65.4,55,0,55,110,0,82.4,73.4,0],ARP=[440,523,659,784,659,523,880,659];
@@ -278,16 +282,16 @@ function build(L){
       now(-20,()=>crisis('C'));let s=side();for(let i=0;i<9;i++){const k=s;at(12+i*10,z=>laser(z,k,1,i*.5));s=-s}[30,60,84].forEach((o,i)=>at(o,z=>foe('t',i%2?-4.2:4.2,z)));now(112,rescue);return 160},
     boss(){marks.push(d);at(0,z=>bossIn(z));return 0}
   };
-  const run=(k,a)=>{d+=S[k](a)};
+  const run=(k,a)=>{d+=S[k](a)*.85}; // tätare mellan avsnitten
   const feat=FEAT[(L-1)%FEAT.length],unl=FEAT.slice(0,Math.min(FEAT.length,L)).map(f=>f.h);
   const fill=()=>pick(['swarm','flank','stream','wall','coins'].concat(unl,unl)),gt=()=>pick(['gA','gA','gM','gB']);
   const CT=['A','B','C'],cr=L===1?['A']:L===2?['A','B']:[CT[L%3],CT[(L+1)%3]];
-  ['gA','swarm','crate','gA',feat.h,'gM','wall'].forEach(k=>run(k));
+  ['gA','swarm','crate','gA',feat.h,'gM','wall',fill(),gt()].forEach(k=>run(k));
   if(L>1)[fill(),gt(),feat.h,fill()].forEach(k=>run(k));
   run('crisis',cr[0]);
-  ['coins','gMove','crate',fill(),feat.h,gt(),'ape',fill(),gt(),fill()].forEach(k=>run(k));
-  if(cr[1]){run('crisis',cr[1]);['wall',gt(),feat.h,'crate',fill(),gt(),fill(),'gM'].forEach(k=>run(k))}
-  else ['wall','gB',fill(),feat.h,'gM'].forEach(k=>run(k));
+  ['coins','gMove','crate',fill(),feat.h,gt(),'ape',fill(),gt(),fill(),feat.h,gt(),fill()].forEach(k=>run(k));
+  if(cr[1]){run('crisis',cr[1]);['wall',gt(),feat.h,'crate',fill(),gt(),fill(),feat.h,gt(),fill(),'gM'].forEach(k=>run(k))}
+  else ['wall','gB',fill(),feat.h,gt(),fill(),'gM'].forEach(k=>run(k));
   d+=24;run('boss');
   G.ev=ev.sort((a,b)=>a.d-b.d);G.marks=marks.map(m=>m/d);G.len=d-16;G.feat=feat;
 }
@@ -300,7 +304,7 @@ function block(z,x,k,hm,item){const h=hpFor(k==='cage'?.1:.3)*hm;G.blocks.push({
 function mine(x,z){G.mines.push({x,z,t:R()*3})}
 function laser(z,s,pulse,ph=0){const x0=s<0?-HALF:-HALF+5.4,x1=s<0?HALF-5.4:HALF;G.lasers.push({z,x0,x1,pulse,t:ph})} // luckan är 5,4 bred
 function coin(x,z){G.coins.push({x,z})}
-function strip(x,w,Tm,dur,ch){G.strips.push({x:clamp(x,-HALF+w/2,HALF-w/2),w,t:0,T:Tm,dur,ch,cz:-70,cap:G.boss?Math.ceil(G.men.length*bossCap()):1e9});sfx('tele')}
+function strip(x,w,Tm,dur,ch){G.strips.push({x:clamp(x,-HALF+w/2,HALF-w/2),w,t:0,T:Tm,dur,ch,cz:-70,cap:G.boss?Math.ceil(G.men.length*bossCap()):1e9});sfx('warn')}
 function crisis(ty,early){
   // Svärmen skapas långt fram innan varningen visas; därför förbereds krisen tyst först (early)
   const st=G.count,c=G.cr=G.cr||{ty,stood:false};c.start=st;c.floor=Math.max(2,Math.round(st*.07));
@@ -494,7 +498,7 @@ function bossStep(dt,dz,play){
   b.x+=clamp(G.x-b.x,-1,1)*dt*1.4;
   if((b.cd-=dt)>0)return;
   const a=ATT[b.ty][b.n++%4];b.act=.5;
-  if(a==='slam'){G.zones.push({x:G.x,z:0,r:2.2,t:0,T:1.2*fast,cap:Math.ceil(G.men.length*bossCap())});sfx('tele');b.cd=1.9*fast}
+  if(a==='slam'){G.zones.push({x:G.x,z:0,r:2.2,t:0,T:1.2*fast,cap:Math.ceil(G.men.length*bossCap())});sfx('warn');buzz(40);b.cd=1.9*fast}
   else if(a==='spawn'){pack(b.z+3,L>2?'r':'g',Math.min(22,4+L*2),b.x,6);sfx('roar');b.cd=2.2*fast}
   else if(a==='orbs'){for(let i=-1;i<=1;i++){const tx=G.x+i*.9,tt=-b.z/13;G.orbs.push({x:b.x,z:b.z+2,vx:(tx-b.x)/tt,vz:13,left:L<3?1:2})}sfx('tele');b.cd=1.8*fast}
   else if(a==='strip'){strip(G.x,3.4,1.1*fast,.45,false);b.cd=1.7*fast}
@@ -634,7 +638,8 @@ function init(){
   // Effekter: en instansad ruta för moln, stjärnor, ringar, skuggor och varningsfält
   const g=new T.InstancedBufferGeometry(),pl=new T.PlaneGeometry(2,2);g.index=pl.index;g.setAttribute('position',pl.attributes.position);fxA={};
   for(const n of['iP','iC','iT']){fxA[n]=new T.InstancedBufferAttribute(new Float32Array(FXN*4),4);fxA[n].setUsage(T.DynamicDrawUsage);g.setAttribute(n,fxA[n])}
-  fxM=new T.Mesh(g,new T.ShaderMaterial({transparent:true,depthWrite:false,
+  fxM=new T.Mesh(g,new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide, // markrutorna ses från baksidan
+    
     vertexShader:`attribute vec4 iP,iC,iT;varying vec2 u;varying vec4 c;varying float ty;varying float sz;void main(){u=position.xy;c=iC;ty=iT.x;sz=iT.w;
       if(ty<.5||(ty>1.5&&ty<2.5)){vec4 v=viewMatrix*vec4(iP.xyz,1.);v.xy+=u*iP.w;gl_Position=projectionMatrix*v;}
       else{float s=sin(iT.z),k=cos(iT.z);vec2 r=vec2(u.x*iP.w,u.y*iT.w);r=vec2(r.x*k-r.y*s,r.x*s+r.y*k);gl_Position=projectionMatrix*viewMatrix*vec4(iP.x+r.x,iP.y,iP.z+r.y,1.);}}`,
@@ -714,7 +719,8 @@ function draw(dt,rt=dt){
   n=0;for(const mi of G.mines){if(n>=40)break;put(minesM,n,mi.x,0,mi.z,1.15,mi.t*.6);n++;shadow(mi.x,mi.z,.6,.55);q(2,mi.x+.06,1.42,mi.z,.22+.1*Math.sin(mi.t*14),0,0,1,.8,.15,1)}
   minesM.count=n;done(minesM);
   n=0;for(const c of G.coins){if(n>=40)break;put(coinsM,n,c.x,Math.sin(RT*3+c.z)*.1,c.z,1,RT*3+c.z);n++}coinsM.count=n;done(coinsM);
-  n=0;for(const o of G.orbs){if(n>=30)break;put(rockM,n,o.x,.75,o.z,1.25,RT*7);n++;shadow(o.x,o.z,.5,.45,.3)}rockM.count=n;done(rockM);
+  n=0;for(const o of G.orbs){if(n>=30)break;put(rockM,n,o.x,.75,o.z,1.25,RT*7);n++;shadow(o.x,o.z,.5,.45,.3);
+    if(o.z<-1.5){const tx=o.x+o.vx*(-o.z/(o.vz+G.scroll)),bl=.6+.4*Math.sin(RT*26);q(3,tx,.05,0,.75,.75,0,1,.15,.1,.5*bl);q(1,tx,.06,0,.85,.85,0,1,.15,.1,.9)}} // röd markering där stenen landarrockM.count=n;done(rockM);
   n=0;for(const p of G.deb){put(debM,n,p.x,p.y,p.z,p.s*Math.min(1,p.t*4),p.t*9);tint(debM,n,p.r,p.g,p.b);n++}debM.count=n;done(debM);
   // Grindar
   for(const g of G.gates)for(const p of g.parts){if(!p.pm)continue;const me=p.pm.m;me.visible=g.z<3&&g.z>-100;p.bump=Math.max(0,p.bump-rt);const s=1+p.bump;me.position.set(p.x,1.4,g.z);me.scale.set(p.w*s,2.6*s,1);
@@ -724,7 +730,8 @@ function draw(dt,rt=dt){
     for(let x=l.x0+.5;x<l.x1&&n<80;x++)put(fenceM,n++,x,l.y,l.z,1);q(4,mx,.05,l.z,.55,hw,1.5708,.91,.2,.15,l.on?.4:warn?.3:.12)}
   fenceM.count=n;done(fenceM);
   for(const s of G.strips){const act=s.t>=s.T,a=act?.9:.5+.25*Math.sin(s.t*22);q(5,s.x,.05,-30,s.w/2,44,0,.91,.2,.15,a);if(act&&!s.ch){q(4,s.x,.9,-30,s.w*.5,46,0,1,.5,.1,.95);q(4,s.x,.95,-30,s.w*.28,46,0,1,.95,.5,1)}}
-  for(const z of G.zones){const r=z.r*z.t/z.T;q(3,z.x,.05,z.z,r,r,0,.91,.2,.15,.55);q(1,z.x,.06,z.z,z.r,z.r,0,.91,.2,.15,1)}
+  for(const z of G.zones){const u=z.t/z.T,r=z.r*u,bl=.55+.45*Math.sin(RT*26),o=z.r*(1.15+(1-u)*1.6); // blinkande fält, växande skiva och en ring som krymper in mot smällen
+    q(3,z.x,.05,z.z,z.r*1.1,z.r*1.1,0,1,.15,.1,.35+.3*bl);q(3,z.x,.055,z.z,r,r,0,.8,.05,.05,.75);q(1,z.x,.06,z.z,z.r*1.12,z.r*1.12,0,1,.95,.2,1);q(1,z.x,.065,z.z,o,o,0,1,.15,.1,.9)}
   // Skott
   n=0;for(const s of G.bul){if(n>=250)break;const W=WEP[s.w]||APEW,c=W.col,y=s.w===5?2.4:.85;put(bulM,n,s.x,y,s.z,W.w*2.3);tint(bulM,n,c[0],c[1],c[2]);n++;q(4,s.x,y,s.z+W.l*.7,W.w*.9,W.l*.7,Math.atan2(s.vx,W.sp),1,1,1,.4)}
   bulM.count=n;done(bulM);
@@ -737,6 +744,8 @@ function draw(dt,rt=dt){
   if((hudT-=rt)<=0){hudT=.1;$('cnt').textContent=fmt(G.count);$('coins').textContent=fmt(save.coins+Math.round(G.run));if(run)$('bar').style.width=(prog()*100).toFixed(1)+'%';
     const on=!!(b&&b.st!=='walk'&&run);$('boss').hidden=!on;if(on)$('bhp').style.width=Math.max(0,100*b.hp/b.max)+'%';
     $('ape').hidden=!ap;if(ap)$('ape').textContent='Kongo · '+Math.ceil(ap.t)+' s'}
+  const rxw=radX(),dng=run&&(G.zones.some(z=>Math.abs(G.x-z.x)<z.r+rxw*.7)||G.strips.some(s=>s.t<s.T+s.dur&&Math.abs(G.x-s.x)<s.w/2+rxw*.7));
+  $('warn').hidden=!dng;if(dng){const p=proj(G.x,3.6,-radZ()*.6);$('warn').style.transform=`translate(${p[0]}px,${p[1]}px) translate(-50%,-100%)`}
   hurtT=Math.max(0,hurtT-rt);$('hit').style.opacity=hurtT>0?.7:0;
 }
 const hudWep=()=>{$('wep').textContent=WEP[G.w].n+(G.wl?' +'+G.wl:'')};

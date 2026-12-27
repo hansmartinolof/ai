@@ -63,7 +63,20 @@ export class Audio {
     // engine
     const eg = this.engGain = ctx.createGain(); eg.gain.value = 0.55;
     const tone = this.engTone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 5200; tone.Q.value = 0.4;
-    eg.connect(tone); tone.connect(master);
+    // a hard, open-pipe voice: the engine is driven into a clipper, then given weight low down and bite in the upper mids
+    const drive = ctx.createGain(); drive.gain.value = 2.6;
+    const clip = ctx.createWaveShaper(), cc = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; cc[i] = Math.tanh(x * 2.4) * 0.8 + 0.2 * Math.sign(x) * Math.pow(Math.abs(x), 0.4); } clip.curve = cc; clip.oversample = '2x';
+    const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 150; low.gain.value = 7;
+    const bark = ctx.createBiquadFilter(); bark.type = 'peaking'; bark.frequency.value = 1900; bark.Q.value = 0.9; bark.gain.value = 8;
+    const post = ctx.createGain(); post.gain.value = 0.4;
+    eg.connect(drive); drive.connect(clip); clip.connect(low); low.connect(bark); bark.connect(post); post.connect(tone); tone.connect(master);
+    // growl an octave under the firing frequency
+    this.sub = ctx.createOscillator(); this.sub.type = 'sawtooth'; const subF = ctx.createBiquadFilter(); subF.type = 'lowpass'; subF.frequency.value = 260; this.subG = ctx.createGain(); this.subG.gain.value = 0;
+    this.sub.connect(subF); subF.connect(this.subG); this.subG.connect(clip); this.sub.start();
+    // turbo: a rising whistle and rush of air as boost builds, and a blow-off when the throttle snaps shut
+    this.spool = ctx.createOscillator(); this.spool.type = 'sine'; this.spool2 = ctx.createOscillator(); this.spool2.type = 'sine';
+    this.spoolG = ctx.createGain(); this.spoolG.gain.value = 0; this.spool.connect(this.spoolG); this.spool2.connect(this.spoolG); this.spoolG.connect(master); this.spoolG.connect(tone); this.spool.start(); this.spool2.start();
+    this.boost = 0; this.boostT = 0; this.lastThr = 0; this.bovT = -9;
     try {
       const url = URL.createObjectURL(new Blob([ENGINE_WORKLET], { type: 'application/javascript' }));
       await ctx.audioWorklet.addModule(url);
@@ -86,6 +99,7 @@ export class Audio {
     this.track = chain(noise(), 'bandpass', 900, 1.2, 0); this.wind = chain(noise(), 'bandpass', 400, 0.5, 0); this.snow = chain(noise(), 'highpass', 2500, 0.3, 0);
     this.whine = ctx.createOscillator(); this.whine.type = 'triangle'; this.whineG = ctx.createGain(); this.whineG.gain.value = 0; this.whine.connect(this.whineG); this.whineG.connect(master); this.whine.start();
     this.nb = nb; this.thudSend = send;
+    this.rush = chain(noise(), 'bandpass', 3000, 1.4, 0);
   }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : this.vol, this.ctx.currentTime, 0.05); }
   update(s) {
@@ -94,12 +108,30 @@ export class Audio {
     if (this.pRpm) { set(this.pRpm, s.rpm, 0.01); set(this.pThr, s.thr, 0.02); set(this.pLoad, s.load, 0.05); }
     else { this.osc[0].frequency.setTargetAtTime(fire, t, 0.02); this.osc[1].frequency.setTargetAtTime(fire / 2, t, 0.02); this.osc[2].frequency.setTargetAtTime(fire * 2.01, t, 0.02); }
     set(this.engGain.gain, 0.3 + 0.4 * s.thr + 0.1 * Math.min(1, s.rpm / 8000));
+    this.sub.frequency.setTargetAtTime(fire / 2, t, 0.02); set(this.subG.gain, 0.05 + 0.3 * s.thr);
+    // boost follows throttle and revs with turbo lag
+    const dtb = Math.min(0.1, Math.max(0, t - (this.boostT || t))); this.boostT = t;
+    const want = s.thr * Math.min(1, Math.max(0, (s.rpm - 3200) / 3600));
+    this.boost += (want - this.boost) * Math.min(1, dtb * (want > this.boost ? 2.2 : 6));
+    const b = this.boost; set(this.spool.frequency, 2400 + 7200 * b, 0.05); set(this.spool2.frequency, (2400 + 7200 * b) * 1.503, 0.05);
+    set(this.spoolG.gain, 0.05 * b * b, 0.04); set(this.rush.fl.frequency, 1800 + 3800 * b, 0.05); set(this.rush.g.gain, 0.09 * b * b, 0.05);
+    if (this.lastThr > 0.6 && s.thr < 0.25 && this.peak > 0.45 && t - this.bovT > 0.5) { this.bovT = t; this.blowOff(this.peak); }
+    this.peak = s.thr > 0.5 ? Math.max(b, (this.peak || 0) * 0.98) : (this.peak || 0) * 0.9; this.lastThr = s.thr;
     set(this.engTone.frequency, 2600 + 4200 * s.thr + s.rpm * 0.25);
     const vt = Math.abs(s.vt);
     set(this.track.fl.frequency, 500 + vt * 70); set(this.track.g.gain, Math.min(0.16, vt * 0.006) * (s.ground ? 1 : 0.5));
     set(this.whine.frequency, 40 + vt * 29); set(this.whineG.gain, Math.min(0.035, vt * 0.0015));
     set(this.wind.fl.frequency, 250 + s.speed * 28); set(this.wind.g.gain, Math.min(0.5, s.speed * s.speed * 0.0004) + 0.015, 0.1);
     set(this.snow.g.gain, Math.min(0.22, (Math.abs(s.slip) * 0.008 + s.speed * 0.0025) * (s.ground ? 1 : 0)), 0.05);
+  }
+  // Blow-off valve: a sharp fluttering hiss as the charge air is dumped.
+  blowOff(k) {
+    const ctx = this.ctx, t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = this.nb;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.6; f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.38);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.42 * k, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    // flutter
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(), fg = ctx.createGain(); lfo.type = 'square'; lfo.frequency.setValueAtTime(34, t); lfo.frequency.exponentialRampToValueAtTime(15, t + 0.4); lg.gain.value = 0.45; fg.gain.value = 0.6; lfo.connect(lg); lg.connect(fg.gain);
+    s.connect(f); f.connect(fg); fg.connect(g); g.connect(this.master); g.connect(this.thudSend); s.start(t, Math.random() * 2); s.stop(t + 0.5); lfo.start(t); lfo.stop(t + 0.5);
   }
   // Ice cracking under the sled, or a splash when wet is true.
   crack(wet) {

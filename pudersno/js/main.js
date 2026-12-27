@@ -97,7 +97,7 @@ async function boot() {
 
 // ---------------------------------------------------------------- input
 const keys = {}, inp = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 }, tz = { gas: null, brake: null }, gyro = { asked: false, live: false, last: 0, steer: 0, pitch: 0, p0: null, lean: 0, yaw: 0, up: [0, 1, 0], motion: 0, mt: 0, n: -Math.PI / 2, sgn: 0, sv: 0, sx: 0, shift: 0 };
-let rideMode = store.get('ride', touch ? 'manual' : 'auto'), barsOn = null, biteOn = false; // 'auto': the game leans for you; 'manual' / 'manualInv': lean the phone in, twist the bars out
+let rideMode = store.get('ride2', touch ? 'counter' : 'auto'), barsOn = null, biteOn = false; // 'auto': the game leans for you; 'manual' / 'manualInv': lean the phone in, twist the bars out
 let padPrev = {};
 addEventListener('keydown', (e) => {
   if (e.repeat) return; keys[e.code] = true;
@@ -159,7 +159,7 @@ function setupTouch() {
   for (const z of document.querySelectorAll('#touch .zone')) {
     const k = z.dataset.k, px = (e) => (VIEW.rot ? e.clientY : e.clientX), py = (e) => (VIEW.rot ? -e.clientX : e.clientY);
     z.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); try { z.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } tz[k] = { id: e.pointerId, x: px(e), y: py(e), dx: 0, dy: 0, t: performance.now() }; z.classList.add('dn'); });
-    z.addEventListener('pointermove', (e) => { const t = tz[k]; if (t && t.id === e.pointerId) { t.dx = clamp((px(e) - t.x) / 70, -1, 1); const dy = (t.y - py(e)) / 60; t.dy = Math.abs(dy) < 0.3 ? 0 : clamp(dy, -1, 1); } });
+    z.addEventListener('pointermove', (e) => { const t = tz[k]; if (t && t.id === e.pointerId) { t.dx = clamp((px(e) - t.x) / 70, -1, 1); t.ry = (t.y - py(e)) / 70; const dy = (t.y - py(e)) / 60; t.dy = Math.abs(dy) < 0.3 ? 0 : clamp(dy, -1, 1); } });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(ev, (e) => { if (tz[k] && tz[k].id === e.pointerId) { if (k === 'brake' && tz.gas && performance.now() - tz[k].t < 220) hopReq = true; tz[k] = null; z.classList.remove('dn'); } });
   }
   const tap = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); audio.init(); fn(); });
@@ -167,7 +167,7 @@ function setupTouch() {
   tap('play', start); tap('resume', start); tap('bHelp', () => toggleHelp()); $('help').addEventListener('click', () => toggleHelp(false));
   $('helpKeys').innerHTML = $('keys').innerHTML;
   $('quality').value = qName in TIERS ? qName : 'auto';
-  $('ride').value = rideMode; $('ride').addEventListener('change', (e) => { rideMode = e.target.value; store.set('ride', rideMode); });
+  $('ride').value = rideMode; $('ride').addEventListener('change', (e) => { rideMode = e.target.value; store.set('ride2', rideMode); });
   $('quality').addEventListener('change', (e) => { store.set('q', e.target.value); location.reload(); });
 }
 let timeSkip = 0, hopReq = false;
@@ -182,7 +182,8 @@ function readInput() {
   // touch: right thumb gas, left thumb brake, both together shifts the weight back
   const g = tz.gas, b = tz.brake;
   if (g || b) {
-    if (g) thr = 1; if (b && !g) brk = 1; if (g && b && performance.now() - b.t > 220) pitch = 1;
+    // gas is analogue: a press is 55 %, slide the thumb up for full, down to ease off
+    if (g) thr = clamp(0.55 + (g.ry || 0) * 0.5, 0.15, 1); if (b && !g) brk = 1; if (g && b && performance.now() - b.t > 220) pitch = 1;
     const tilt = gyro.live && performance.now() - gyro.last < 1000;
     if (tilt) { steer = clamp(gyro.steer, -1, 1); lean = Math.sign(gyro.steer) * clamp((Math.abs(gyro.steer) - 0.75) / 0.6, 0, 1); if (Math.abs(gyro.pitch) > Math.abs(pitch)) pitch = gyro.pitch; }
     else { steer = clamp((g ? g.dx : 0) + (b ? b.dx : 0), -1, 1); lean = Math.sign(steer) * clamp((Math.abs(steer) - 0.8) / 0.2, 0, 1); const dy = (g ? g.dy : 0); if (Math.abs(dy) > Math.abs(pitch)) pitch = -dy; }
@@ -203,7 +204,11 @@ function readInput() {
   // manual riding: lean and bars are separate. On a phone the lean is the tilt and the bars are the twist;
   // on a keyboard Q/E lean and A/D turn the bars.
   const tiltNow = touch && gyro.live && performance.now() - gyro.last < 1000, twist = tiltNow && performance.now() - gyro.motion < 1000;
-  inp.manual = rideMode !== 'auto' && (touch ? twist : true);
+  const ctrMode = rideMode === 'counter' || rideMode === 'counterInv';
+  inp.counter = ctrMode && (touch ? tiltNow : true);
+  // counter-steer mode: tipping the phone like a wheel turns the bars, nothing else; the throttle does the rest
+  if (inp.counter) { if (touch) steer = clamp(gyro.steer / 1.3, -1, 1); if (rideMode === 'counterInv') steer = -steer; lean = 0; }
+  inp.manual = !ctrMode && rideMode !== 'auto' && (touch ? twist : true);
   if (inp.manual && touch) { const inv = rideMode === 'manualInv' ? -1 : 1; lean = clamp(gyro.lean + gyro.shift, -1, 1); const y = gyro.yaw; steer = inv * Math.sign(y) * clamp((Math.abs(y) - 1.5) / 15, 0, 1); }
   const rate = ks ? 5 : 30; inp.steer += clamp(steer - inp.steer, -rate * frameDt, rate * frameDt);
   inp.throttle = thr; inp.brake = brk; inp.lean = clamp(lean, -1, 1); inp.pitch = clamp(pitch, -1, 1);
@@ -319,10 +324,10 @@ const IDLE = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 };
 
 let hudSpeed = -1, hudPhase = '', hudRpm = -1;
 function hud() {
-  if (barsOn !== !!inp.manual) { barsOn = !!inp.manual; $('bars').style.display = barsOn ? 'block' : 'none'; }
+  if (barsOn !== !!(inp.manual || inp.counter)) { barsOn = !!(inp.manual || inp.counter); $('bars').style.display = barsOn ? 'block' : 'none'; }
   if (barsOn) {
-    $('barsLean').style.transform = `rotate(${(inp.lean * 26).toFixed(1)}deg)`; $('barsSteer').style.transform = `translateX(${(inp.steer * 52).toFixed(0)}px)`;
-    const bite = sled.counter > 0.45 && Math.abs(inp.lean) > 0.3 && sled.carve > 0.5;
+    $('barsLean').style.transform = `rotate(${((inp.counter ? sled.lean : inp.lean) * 26).toFixed(1)}deg)`; $('barsSteer').style.transform = `translateX(${(inp.steer * 52).toFixed(0)}px)`;
+    const bite = sled.counter > 0.45 && Math.abs(inp.counter ? sled.lean : inp.lean) > 0.3 && sled.carve > 0.5;
     if (bite !== biteOn) { biteOn = bite; $('barsLean').classList.toggle('on', bite); if (bite) buzz(14); }
   }
   const v = Math.round(sled.speed * 3.6); if (v !== hudSpeed) { hudSpeed = v; $('speed').textContent = v; }

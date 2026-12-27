@@ -100,7 +100,7 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
 <div id="hud" class="layer">
   <div id="info" class="sh"><div id="score"></div><div id="phase"></div><div id="alt"></div></div>
   <div id="toast" class="sh" role="status" aria-live="polite"></div>
-  <div id="bars" class="sh" aria-hidden="true"><div id="barsLean"><i id="barsSteer"></i></div><small id="barsTxt">LUTA STYRET IN · VRID UT</small></div>
+  <div id="bars" class="sh" aria-hidden="true"><div id="barsLean"><i id="barsSteer"></i></div><small id="barsTxt">MOTSTYR · GAS LÄGGER SKOTERN</small></div>
   <div id="gauge" class="sh"><div id="speed">0</div><small>km/h</small><div id="rpmWrap"><div id="rpm"></div></div></div>
   <div id="help" role="dialog" aria-label="Hjälp"><h2>Så kör du</h2><div id="helpKeys"></div><p>Håll farten uppe så flyter skotern. Stannar du i djup snö gräver mattan ner sig: gunga då vänster–höger eller backa. Poängen växer så länge åket håller: mer i brant terräng, nära träd och i luften. Fast, vurpa, träd i fart eller vatten avslutar åket. Blank is bär. Mörkt vatten och sprucken is nära det bär bara om du håller över 40 km/h, annars sjunker du.</p></div>
   <div id="touch">
@@ -122,7 +122,7 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
   <p class="lead sh">Orörd lössnö, låg sol och en tvåtaktare. Håll farten uppe så flyter skotern. Is bär, tunn is och öppet vatten bär bara i full fart.</p>
   <div class="row">
     <button id="play" class="go">KÖR</button><button id="resume" class="go">FORTSÄTT</button>
-    <label>Styrning<select id="ride"><option value="manual">Motstyr – telefonen är styret</option><option value="manualInv">Motstyr – vänd vridning</option><option value="auto">Auto – spelet lutar åt dig</option></select></label>
+    <label>Styrning<select id="ride"><option value="counter">Motstyr – luta telefonen, gas lägger skotern</option><option value="counterInv">Motstyr – spegelvänd lutning</option><option value="manual">Avancerat – luta och vrid</option><option value="manualInv">Avancerat – vänd vridning</option><option value="auto">Auto – spelet lutar åt dig</option></select></label>
     <label>Grafik<select id="quality"><option value="auto">Auto</option><option value="low">Låg</option><option value="med">Medel</option><option value="high">Hög</option></select></label>
   </div>
   <div id="keys">

@@ -30,7 +30,7 @@ export class Sled {
     this.c = SUSP.map(() => ({ comp: 0, f: 0, sink: 0, base: 0, p: V(), on: false, vlat: 0 }));
     this.vt = 0; this.rpm = 1500; this.trackPhase = 0; this.slip = 0; this.thrust = 0;
     this.dig = 0; this.settle = 0; this.stuckT = 0; this.rocks = 0; this.lastLeanSign = 0; this.lastRockT = -9; this.time = 0;
-    this.steerAngle = 0; this.steerVis = 0; this.counter = 0; this.carve = 0; this.rollT = 0; this.roll = 0; this.pitch = 0; this.air = 0; this.airStart = V(); this.grounded = true; this.airPeak = 0;
+    this.steerAngle = 0; this.steerVis = 0; this.counter = 0; this.gasIn = 0; this.carve = 0; this.rollT = 0; this.roll = 0; this.pitch = 0; this.air = 0; this.airStart = V(); this.grounded = true; this.airPeak = 0;
     this.speed = 0; this.vlong = 0; this.powder = 0.6; this.nose = 0; this.loadT = 0; this.loadS = 0; this.gload = 1;
     this.surf = 0; this.sinking = false; this.wetT = 0; this.thinT = 0; this.crackT = 0; this.landT = 9; this.safe = V(); this.safeYaw = 0; this.safeT = 0;
     this.events = []; this.throttle = 0; this.reverse = false; this.flipT = 0; this.lean = 0; this.pitchIn = 0; this.hull = 0;
@@ -84,9 +84,13 @@ export class Sled {
     // lean the rider wants: explicit weight shift, plus leaning into the turn
     // Manual riding: the rider leans and steers separately. In powder the lean only bites when the bars are turned
     // the other way (counter-steer); bars turned into the turn stand the sled back up.
-    const man = !!inp.manual;
-    const leanCmd = s.lean = man ? clamp(inp.lean, -1, 1) : clamp(inp.lean + inp.steer * 0.85 * sm(1, 6, speed), -1, 1);
-    const cs = man ? clamp(-inp.steer * Math.sign(leanCmd), -1, 1) * Math.min(1, Math.abs(leanCmd) * 2.5) : 1;
+    // Counter-steer riding: the only steering input is the bars. In powder at speed, bars turned one way plus throttle
+    // lays the sled over the other way; how far depends on both - a little of each is a gentle arc, a lot of each a hard carve.
+    const ctr = !!inp.counter, man = !!inp.manual || ctr;
+    s.gasIn += ((ctr ? Math.min(1, thr * 1.15) : 0) - s.gasIn) * Math.min(1, dt * (thr * 1.15 > s.gasIn ? 5 : 2.2));
+    const lv = Math.abs(inp.steer) * s.gasIn, leanIn = ctr ? -Math.sign(inp.steer) * Math.pow(lv, 0.7) * (hard ? 0 : sm(2, 6, speed)) : inp.lean;
+    const leanCmd = s.lean = man ? clamp(leanIn, -1, 1) : clamp(inp.lean + inp.steer * 0.85 * sm(1, 6, speed), -1, 1);
+    const cs = man && !ctr ? clamp(-inp.steer * Math.sign(leanCmd), -1, 1) * Math.min(1, Math.abs(leanCmd) * 2.5) : 1;
     s.counter = cs;
 
     const tilt = hard ? 0 : Math.tan(clamp(s.rollT, -0.85, 0.85)) * s.carve;
@@ -163,7 +167,7 @@ export class Sled {
       if (!c.on) continue;
       normalAt(c.p.x, c.p.z, n, 0.9);
       vp.copy(s.w).cross(s._r.subVectors(c.p, s.pos)).add(s.vel);
-      if (S.kind === 0) { const d = s.steerAngle * (man ? 1 - 1.6 * s.carve * sm(0.1, 0.35, Math.abs(s.roll)) : 1) + 0.4 * s.roll; tf.copy(Z).multiplyScalar(Math.cos(d)).addScaledVector(X, -Math.sin(d)); } else tf.copy(Z);
+      if (S.kind === 0) { const d = s.steerAngle * (ctr ? 1 - s.carve * (1 + 0.6 * sm(0.1, 0.35, Math.abs(s.roll))) : man ? 1 - 1.6 * s.carve * sm(0.1, 0.35, Math.abs(s.roll)) : 1) + 0.4 * s.roll; tf.copy(Z).multiplyScalar(Math.cos(d)).addScaledVector(X, -Math.sin(d)); } else tf.copy(Z);
       tf.addScaledVector(n, -tf.dot(n)).normalize(); tl.crossVectors(n, tf);
       const vlo = vp.dot(tf), vla = vp.dot(tl), f = c.f, sk = c.sink + (S.kind ? s.dig : 0);
       c.vlat = vla;
@@ -228,7 +232,7 @@ export class Sled {
         T.addScaledVector(X, -pitchT);
       }
       // the turn comes from the leaned hull, so it lags the bars: tip in first, then it carves
-      const cv = hard ? 0 : (man ? 0.88 : 0.6) * sm(2, 7, speed), turnIn = inp.steer * (1 - cv) + cv * clamp((s.roll + 0.75 * clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7)) / 0.62, -1.25, 1.25) * (0.75 + 0.35 * Math.min(1, thr * 1.6));
+      const cv = hard ? 0 : (ctr ? 1 : man ? 0.88 : 0.6) * sm(2, 7, speed), turnIn = inp.steer * (1 - cv) + cv * clamp((s.roll + 0.75 * clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7)) / 0.62, -1.25, 1.25) * (0.75 + 0.35 * Math.min(1, thr * 1.6));
       T.addScaledVector(Y, -turnIn * (170 + 30 * Math.min(speed, 16)) * (1 + 1.6 * sm(0.04, 0.22, 1 - tn.y)) * (upright ? 1 : 0));
       T.addScaledVector(s.w, -34);
     } else {

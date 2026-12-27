@@ -26,7 +26,7 @@ export class Sled {
     this.pos = V(); this.vel = V(); this.quat = new THREE.Quaternion(); this.w = V();
     this.prevPos = V(); this.prevQuat = new THREE.Quaternion();
     this.X = V(); this.Y = V(); this.Z = V();
-    this.c = SUSP.map(() => ({ comp: 0, f: 0, sink: 0, p: V(), on: false, vlat: 0 }));
+    this.c = SUSP.map(() => ({ comp: 0, f: 0, sink: 0, base: 0, p: V(), on: false, vlat: 0 }));
     this.vt = 0; this.rpm = 1500; this.trackPhase = 0; this.slip = 0; this.thrust = 0;
     this.dig = 0; this.settle = 0; this.stuckT = 0; this.rocks = 0; this.lastLeanSign = 0; this.lastRockT = -9; this.time = 0;
     this.steerAngle = 0; this.roll = 0; this.pitch = 0; this.air = 0; this.airStart = V(); this.grounded = true; this.airPeak = 0;
@@ -78,10 +78,10 @@ export class Sled {
     const hard = surf > 0, D = s.powder = hard ? 0.03 : powderAt(s.pos.x, s.pos.z);
     const thr = s.throttle = inp.throttle, brk = inp.brake;
     // steering: less lock at speed, plus roll steer so a leaned sled carves
-    const lock = 0.58 / (1 + speed * 0.045);
-    s.steerAngle += (inp.steer * lock - s.steerAngle) * Math.min(1, dt * 9);
+    const lock = 0.62 / (1 + speed * 0.04);
+    s.steerAngle += (inp.steer * lock - s.steerAngle) * Math.min(1, dt * 12);
     // lean the rider wants: explicit weight shift, plus leaning into the turn
-    const leanCmd = s.lean = clamp(inp.lean + inp.steer * 0.7 * sm(1, 8, speed), -1, 1);
+    const leanCmd = s.lean = clamp(inp.lean + inp.steer * 0.85 * sm(1, 6, speed), -1, 1);
 
     // ---- suspension, soft snow support ----
     const n = s._n, P = s._a, tip = s._b, vp = s._vp;
@@ -90,7 +90,7 @@ export class Sled {
     for (let i = 0; i < 6; i++) {
       const S = SUSP[i], c = s.c[i];
       tip.copy(S.a).applyQuaternion(s.quat).add(s.pos).addScaledVector(Y, -S.L);
-      const h = heightAt(tip.x, tip.z) - c.sink - (S.kind ? s.dig * (S.a.z < -1 ? 1 : 0.7) : 0);
+      const h = heightAt(tip.x, tip.z) - c.sink - c.base - (S.kind ? s.dig * (S.a.z < -1 ? 1 : 0.7) : 0);
       let comp = upright ? (h - tip.y) / Math.max(0.45, Y.y) : 0;
       c.on = comp > 0; c.f = 0;
       if (c.on) {
@@ -148,6 +148,8 @@ export class Sled {
       // how far this runner sinks: more load sinks it, speed (and a driving track) floats it
       const cap = S.kind ? 330 * (1 + (speed / 8) * (speed / 8) + 1.2 * drive) : 520 * (1 + (speed / 9) * (speed / 9));
       const target = c.on ? D * (S.kind ? 0.7 : 0.55) * (1 - Math.exp(-c.f / cap)) : 0.02;
+      // loose top layer the sled always rides down in, whatever the speed; it adds depth, not resistance
+      c.base += ((hard ? 0 : D * (S.kind ? 0.34 : 0.27)) - c.base) * Math.min(1, dt * 6);
       c.sink += (target - c.sink) * Math.min(1, dt / (target > c.sink ? 0.1 : 0.28));
       sinkAvg += c.sink / 6;
       if (!c.on) continue;
@@ -160,11 +162,11 @@ export class Sled {
       fv.copy(n).multiplyScalar(f);
       const stat = Math.tanh(vlo / 0.6);
       if (S.kind === 0) {
-        fv.addScaledVector(tl, -(hard ? 0.4 : 0.82) * (1 + 1.3 * sk) * f * Math.tanh(6 * vla / (Math.abs(vlo) + 2)));
+        fv.addScaledVector(tl, -(hard ? 0.45 : 1.0) * (1 + 1.3 * sk) * f * Math.tanh(6 * vla / (Math.abs(vlo) + 2)));
         fv.addScaledVector(tf, -(0.045 * f + 950 * sk * sk + 600 * s.settle * D * D * (1 - sm(0.3, 1.2, speed))) * stat - 95 * sk * vlo);
       } else {
         // a track set on its edge into the hill bites harder: that is what holds a sidehill
-        const edge = 1 + 0.5 * clamp(Math.abs(s.roll) * 2, 0, 1);
+        const edge = (1 + 0.5 * clamp(Math.abs(s.roll) * 2, 0, 1)) * (S.a.z < -1 ? 1 - 0.55 * Math.abs(inp.steer) : 1);
         fv.addScaledVector(tl, -(hard ? 0.45 : 0.8) * (1 + 1.0 * sk) * edge * f * Math.tanh(5 * vla / (Math.abs(vlo) + 2)));
         fv.addScaledVector(tf, (loadT > 1 ? Fg * f / loadT : 0) - (420 * sk * sk + 420 * s.settle * D * D * (1 - sm(0.3, 1.2, speed))) * stat - 55 * sk * vlo);
       }
@@ -176,7 +178,7 @@ export class Sled {
     let hull = 0; s.nose = 0;
     for (let i = 0; i < HULL.length; i++) {
       P.copy(HULL[i]).applyQuaternion(s.quat).add(s.pos);
-      const raw = heightAt(P.x, P.z), h = raw - (i < 3 || i === 8 ? D * 0.62 : 0.1);
+      const raw = heightAt(P.x, P.z), h = raw - (i < 3 || i === 8 ? D * 1.0 + 0.1 : 0.1);
       if (i === 0) s.nose = raw - P.y;
       const pen = h - P.y; if (pen <= 0) continue;
       normalAt(P.x, P.z, n, 1.2);
@@ -189,8 +191,8 @@ export class Sled {
     }
     s.hull = hull;
     // loose powder the body pushes through
-    const powDrag = sm(0.05, 0.5, s.nose) * D;
-    F.addScaledVector(s.vel, -(0.75 * speed + 160 * powDrag + (nOn ? 9 : 0) + (surf === 3 && lowY ? 150 : 0)));
+    const powDrag = sm(0.3, 0.8, s.nose) * D;
+    F.addScaledVector(s.vel, -(0.75 * speed + 70 * powDrag + (nOn ? 9 : 0) + (surf === 3 && lowY ? 150 : 0)));
 
     // ---- rider ----
     const grounded = nOn >= 2;
@@ -204,10 +206,15 @@ export class Sled {
     const touching = nOn > 0 || hull > 50;
     if (grounded) {
       if (upright) {
-        T.addScaledVector(Z, clamp(3000 * (leanCmd * 0.66 - s.roll) - 520 * wz, -1400, 1400));
-        let pitchT = inp.pitch * 680; if (s.pitch > 0.5) pitchT -= (s.pitch - 0.5) * 5200; pitchT -= 90 * -wx;
+        // on a sidehill the rider hangs off the uphill side by himself, so the sled stays close to level and can be steered
+        const cross = clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7);
+        T.addScaledVector(Z, clamp(3600 * (leanCmd * 0.6 - 0.75 * cross - s.roll) - 620 * wz, -3000, 3000));
+        // the rider moves forward by himself when the front comes up on a climb; only a deliberate pull holds a wheelie
+        const lim = inp.pitch > 0.3 ? 0.5 : 0.12;
+        let pitchT = inp.pitch * 680; if (s.pitch > lim) pitchT -= (s.pitch - lim) * 5200; pitchT -= 140 * -wx;
         T.addScaledVector(X, -pitchT);
       }
+      T.addScaledVector(Y, -inp.steer * (170 + 30 * Math.min(speed, 16)) * (1 + 1.6 * sm(0.04, 0.22, 1 - tn.y)) * (upright ? 1 : 0));
       T.addScaledVector(s.w, -34);
     } else {
       // In the air the rider holds the sled square to the snow below: no roll, no yaw.
@@ -292,7 +299,7 @@ export class Sled {
     if (grounded && upright && surf === 0 && speed > 3 && s.time - s.safeT > 1.5) { s.safeT = s.time; s.safe.copy(s.pos); s.safeYaw = Math.atan2(Z.x, Z.z); }
     // upside down or on its side and going nowhere: the rider rights it
     if (Y.y < 0.35 && speed < 5 && touching) { s.flipT += dt; if (s.flipT > 0.8) { s.events.push({ type: 'flip' }); s.flipT = 0; } } else s.flipT = 0;
-    if (!(s.pos.y === s.pos.y) || s.pos.y < heightAt(s.pos.x, s.pos.z) - 3) s.events.push({ type: 'flip' });
+    if (!(s.pos.y === s.pos.y) || s.pos.y < heightAt(s.pos.x, s.pos.z) - 4) s.events.push({ type: 'flip' });
   }
 }
 export { SUSP };

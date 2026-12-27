@@ -70,10 +70,10 @@ export class Trees {
       const hsh = i * 7919 + j * 104729, x = (i + hash(hsh)) * SP, z = (j + hash(hsh + 1)) * SP;
       if (x < 40 || z < 40 || x > WX - 40 || z > WZ - 40) continue;
       const f = forestAt(x, z), r = hash(hsh + 2);
-      if (r > f * 0.55 + 0.012 || f < 0.004 || surfaceAt(x, z)) continue;
+      if (r > f * 0.72 + 0.012 || f < 0.004 || surfaceAt(x, z)) continue;
       const y = heightAt(x, z), rel = y - floorY(z), tl = 170 + 110 * vnoise(x / 400 + 5, z / 400 + 9);
       if (rel > tl) continue;
-      const k = sm(tl, tl - 80, rel); if (r > (f * 0.55 + 0.012) * k) continue;
+      const k = sm(tl, tl - 80, rel); if (r > (f * 0.72 + 0.012) * k) continue;
       if (slopeAt(x, z) > 0.62) continue;
       if (Math.hypot(x - spawn.x, z - spawn.z) < 22) continue;
       const hgt = lerp(4.2, 11.5, k * (0.45 + 0.55 * hash(hsh + 3)));

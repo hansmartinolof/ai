@@ -98,7 +98,7 @@ void main(){
   vec3 wp = aP.xyz; vec4 mv = viewMatrix * vec4(wp, 1.);
   float c = cos(aC.y), s = sin(aC.y); vec2 q = mat2(c, -s, s, c) * position.xy;
   mv.xy += q * aP.w; gl_Position = projectionMatrix * mv;
-  vUv = position.xy; vK = vec3(aC.x, aC.z, aC.w);
+  vUv = position.xy; vK = vec3(aC.x * smoothstep(0.9, 4.5, -mv.z - aP.w * 0.5), aC.z, aC.w);
   vec3 toCam = normalize(cameraPosition - wp); float mu = max(dot(-toCam, uSunDir), 0.);
   float sh = shadowAt(wp);
   // snow dust scatters forward: it lights up when the sun is behind it

@@ -122,12 +122,12 @@ export function terrainHeight(x, z) {
 
 // How deep and soft the powder is here, 0.3 (wind packed) to 1 (bottomless).
 export function powderAt(x, z) {
-  return clamp(0.2 + 1.15 * fbm(x / 310 + 61, z / 310 + 7, 2), 0.42, 1);
+  return clamp(0.42 + 1.0 * fbm(x / 310 + 61, z / 310 + 7, 2), 0.62, 1);
 }
 // Tree cover 0..1 before altitude and slope limits.
 export function forestAt(x, z) {
   const ad = Math.abs(x - axisX(z));
   const dc = Math.abs(x - creekX(z)); let k = sm(14, 40, dc);
   for (const [c, r] of LAKES) if (Math.abs(z - c) < r * 1.6) k *= sm(r * 1.2, r * 1.45, Math.hypot(x - creekX(c), z - c));
-  return sm(0.4, 0.58, fbm(x / 250 + 13, z / 250 + 77, 3)) * k * (0.35 + 0.65 * sm(30, 260, ad));
+  return sm(0.33, 0.52, fbm(x / 250 + 13, z / 250 + 77, 3)) * k * (0.35 + 0.65 * sm(30, 260, ad));
 }

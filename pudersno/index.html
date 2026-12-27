@@ -47,7 +47,8 @@ body[data-ui=play] #hud{display:block}
 #rpm{height:100%;background:var(--ice);transform-origin:0 50%;transform:scaleX(0)}
 #rpm.hot{background:var(--coral)}
 #info{position:absolute;left:calc(22px + var(--sl));top:18px}
-#phase{font-family:var(--display);font-weight:600;font-size:clamp(16px,2.2vw,22px);letter-spacing:.2em;text-transform:uppercase}
+#score{font-family:var(--display);font-weight:700;font-size:clamp(22px,3.4vw,34px);letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:pre}
+#phase{font-family:var(--display);font-weight:600;font-size:clamp(12px,1.5vw,15px);letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin-top:4px}
 #alt{font-size:12px;letter-spacing:.08em;color:var(--dim);margin-top:4px;font-variant-numeric:tabular-nums}
 #toast{position:absolute;left:50%;top:15%;transform:translate(-50%,6px);font-family:var(--display);font-weight:600;font-size:clamp(16px,2.6vw,26px);letter-spacing:.14em;text-align:center;opacity:0;transition:opacity .35s,transform .35s;max-width:86%;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
@@ -92,10 +93,10 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
 <canvas id="gl"></canvas>
 
 <div id="hud" class="layer">
-  <div id="info" class="sh"><div id="phase"></div><div id="alt"></div></div>
+  <div id="info" class="sh"><div id="score"></div><div id="phase"></div><div id="alt"></div></div>
   <div id="toast" class="sh" role="status" aria-live="polite"></div>
   <div id="gauge" class="sh"><div id="speed">0</div><small>km/h</small><div id="rpmWrap"><div id="rpm"></div></div></div>
-  <div id="help" role="dialog" aria-label="Hjälp"><h2>Så kör du</h2><div id="helpKeys"></div><p>Håll farten uppe så flyter skotern. Stannar du i djup snö gräver mattan ner sig: gunga då vänster–höger eller backa. Blank is bär. Mörkt vatten och sprucken is nära det bär bara om du håller över 40 km/h, annars sjunker du.</p></div>
+  <div id="help" role="dialog" aria-label="Hjälp"><h2>Så kör du</h2><div id="helpKeys"></div><p>Håll farten uppe så flyter skotern. Stannar du i djup snö gräver mattan ner sig: gunga då vänster–höger eller backa. Poängen växer så länge åket håller: mer i brant terräng, nära träd och i luften. Fast, vurpa, träd i fart eller vatten avslutar åket. Blank is bär. Mörkt vatten och sprucken is nära det bär bara om du håller över 40 km/h, annars sjunker du.</p></div>
   <div id="touch">
     <div class="zone" data-k="brake"><i>BROMS · BACK</i></div>
     <div class="zone" data-k="gas"><i>GAS</i></div>

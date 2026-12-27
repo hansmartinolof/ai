@@ -42,6 +42,11 @@ export class Sled {
     this.vt = 0; this.dig = 0; this.settle = 0; this.air = 0; this.stuckT = 0; this.flipT = 0;
     for (const c of this.c) { c.sink = 0.1; c.comp = 0; c.f = 0; }
   }
+  // The rider stamps down and pushes off: a small hop to clear a lip or unweight the sled.
+  hop() {
+    if (!this.grounded || this.time - (this.lastHop || -9) < 0.7) return false;
+    this.lastHop = this.time; this.vel.addScaledVector(this.Y, 2.9); this.w.addScaledVector(this.X, -0.45); return true;
+  }
   addForce(F, P) { // force F at world point P
     this._f.add(F); this._r.subVectors(P, this.pos); this._t.add(this._c.crossVectors(this._r, F));
   }

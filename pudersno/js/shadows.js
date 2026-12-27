@@ -16,8 +16,9 @@ export class Shadows {
     U.uShRange.value = this.RANGE - 0.5; U.uShRes.value = res; U.uShFade.value = Q.shFar;
     this.head = { rt: mk(1024), cam: new THREE.PerspectiveCamera(84, 1, 0.35, 120) }; this.head.cam.layers.set(1); U.uHeadSh.value = this.head.rt.depthTexture;
     this.lx = new THREE.Vector3(); this.ly = new THREE.Vector3(); this.ctr = new THREE.Vector3(); this.fwd = new THREE.Vector3(); this.tmp = new THREE.Vector3();
-    this.frame = 0;
+    this.frame = 0; this.cascades = 3;
   }
+  setCascades(n) { this.cascades = n; U.uShFade.value = n > 2 ? this.Q.shFar : this.splits[2]; }
   // Cascade radii depend only on the widest field of view, so they never change while riding.
   fit(aspect, fovMax) {
     const th = Math.tan(fovMax * Math.PI / 360);
@@ -36,7 +37,7 @@ export class Shadows {
     this.lx.crossVectors(this.tmp.set(0, 1, 0), L).normalize(); this.ly.crossVectors(L, this.lx);
     camera.getWorldDirection(this.fwd);
     for (let i = 0; i < 3; i++) {
-      if (i && (f + i) % every[i] !== 0) continue;
+      if (i >= this.cascades || (i && (f + i) % every[i] !== 0)) continue;
       const c = this.c[i], tex = 2 * c.r / this.res;
       this.ctr.copy(camera.position).addScaledVector(this.fwd, c.cd);
       const sx = Math.round(this.ctr.dot(this.lx) / tex) * tex, sy = Math.round(this.ctr.dot(this.ly) / tex) * tex, sz = this.ctr.dot(L);

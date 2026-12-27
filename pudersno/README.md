@@ -12,9 +12,10 @@ Spelas på `https://hansmartinolof.github.io/ai/pudersno/`.
 | Broms, back | S / ↓ | vänster tumme | LT |
 | Styr | A D / ← → | luta telefonen | vänster spak |
 | Luta hårt (carva, sidehill, gunga loss) | Q E | luta långt | LB RB / höger spak |
-| Vikt bak (lyft fronten, nos upp i luften) | Mellanslag | båda tummarna | spak bakåt |
+| Tryck ifrån (hopp) | Mellanslag | snabbt tryck vänster under gas | A |
+| Vikt bak (lyft fronten, nos upp i luften) | Shift | båda tummarna | spak bakåt |
 | Vikt fram | X | | spak framåt |
-| Kamera, spola tiden, ställ upp, ljud, paus | C, T, R, M, P | knapparna uppe till höger | Y, –, X, –, Start |
+| Hjälp, kamera, spola tiden, ställ upp, ljud, paus | H, C, T, R, M, P | knapparna uppe till höger | Y, –, X, –, Start |
 
 ## Filer
 
@@ -37,3 +38,7 @@ Spelas på `https://hansmartinolof.github.io/ai/pudersno/`.
 
 `index.html?test` startar utan egen loop. `window.__ps` har `step(dt)`, `render()`, `sim(sekunder, {KeyW:true})`, `setTime(0..1)`, `setCam(0..2)` samt `sled`, `sky`, `camera` med flera. `?q=low|med|high` väljer grafiknivå.
 Fysiken går att köra i Node: `node --experimental-default-type=module` och importera `terrain.js` och `physics.js`.
+
+## Kvalitetsnivåer
+
+Med Grafik: Auto mäts bildfrekvensen under körning. Först sänks upplösningen, sedan nivån: Hög (allt) → Medel (utan FXAA, glesare skugguppdatering, färre partiklar) → Låg (två kaskader i stället för tre, ingen GTAO, ännu färre partiklar). Går det fort höjs nivån igen. Ljus, färger och snöshader är samma på alla nivåer.

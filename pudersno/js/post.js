@@ -87,7 +87,7 @@ void main(){
   gl_FragColor = vec4(c / 7., 1.);
 }`;
 const COMPOSITE = /* glsl */`
-uniform sampler2D uTex, uBloom, uRays; uniform float uExposure, uBloomK, uRayK, uTime, uNight, uVig; uniform vec2 uRes;
+uniform sampler2D uTex, uBloom, uRays; uniform float uExposure, uBloomK, uRayK, uTime, uNight, uVig, uOpaque; uniform vec2 uRes;
 varying vec2 vUv;
 vec3 aces(vec3 x){ // Stephen Hill's fit, with the input/output matrices
   x = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * x;
@@ -107,7 +107,8 @@ void main(){
   vec2 q = vUv - 0.5; c *= 1. - uVig * smoothstep(0.25, 0.95, dot(q, q) * 2.);
   c = pow(max(c, 0.), vec3(1. / 2.2));
   c += (fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61., vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.;
-  gl_FragColor = vec4(c, dot(c, vec3(0.299, 0.587, 0.114)));
+  // alpha carries luma for FXAA; straight to the screen it must be opaque
+  gl_FragColor = vec4(c, mix(dot(c, vec3(0.299, 0.587, 0.114)), 1., uOpaque));
 }`;
 const FXAA = /* glsl */`
 uniform sampler2D uTex; uniform vec2 uPx; varying vec2 vUv;
@@ -135,7 +136,7 @@ export class Post {
     this.up = fsMaterial(UP, { uTex: { value: null }, uPx: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
     this.rayMask = fsMaterial(RAY_MASK, { uTex: { value: null }, uDepth: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
     this.rayBlur = fsMaterial(RAY_BLUR, { uTex: { value: null }, uSun: this.rayMask.uniforms.uSun, uLen: { value: 0.5 } });
-    this.comp = fsMaterial(COMPOSITE, { uTex: { value: null }, uBloom: { value: null }, uRays: { value: null }, uExposure: { value: 1 }, uBloomK: { value: 0.5 }, uRayK: { value: 0 }, uTime: U.uTime, uNight: { value: 0 }, uVig: { value: 0.3 }, uRes: { value: new THREE.Vector2() } });
+    this.comp = fsMaterial(COMPOSITE, { uTex: { value: null }, uBloom: { value: null }, uRays: { value: null }, uExposure: { value: 1 }, uBloomK: { value: 0.5 }, uRayK: { value: 0 }, uTime: U.uTime, uNight: { value: 0 }, uVig: { value: 0.3 }, uOpaque: { value: 0 }, uRes: { value: new THREE.Vector2() } });
     this.fxaa = fsMaterial(FXAA, { uTex: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
     U.uAO.value = this.white;
@@ -168,7 +169,7 @@ export class Post {
       fsPass(r, this.ao, this.aoRaw);
       const b = this.aoBlur.uniforms; b.uAOraw.value = this.aoRaw.texture; b.uDepth.value = depth; b.uRes.value.set(this.aoRaw.width, this.aoRaw.height);
       fsPass(r, this.aoBlur, this.aoRT); U.uAO.value = this.aoRT.texture;
-    }
+    } else U.uAO.value = this.white;
     // bloom: only what is far brighter than sunlit snow
     const d = this.down.uniforms; let src = this.scene;
     for (let i = 0; i < this.bl.length; i++) { d.uTex.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uThresh.value = i ? 0 : 1.6 / sky.exposure; fsPass(r, this.down, this.bl[i]); src = this.bl[i]; }
@@ -187,6 +188,7 @@ export class Post {
     }
     const c = this.comp.uniforms; c.uTex.value = this.scene.texture; c.uBloom.value = this.bl[0].texture; c.uRays.value = this.rayA.texture; c.uRayK.value = rayK > 0.01 ? rayK * 0.55 : 0;
     c.uExposure.value = sky.exposure; c.uNight.value = sky.night; c.uBloomK.value = 0.16;
+    c.uOpaque.value = Q.fxaa ? 0 : 1;
     if (Q.fxaa) { fsPass(r, this.comp, this.ldr); this.fxaa.uniforms.uTex.value = this.ldr.texture; this.fxaa.uniforms.uPx.value.set(1 / this.w, 1 / this.h); fsPass(r, this.fxaa, toScreen); }
     else fsPass(r, this.comp, toScreen);
   }

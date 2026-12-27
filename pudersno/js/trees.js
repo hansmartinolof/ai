@@ -127,12 +127,12 @@ export class Trees {
     // obstacle trees standing in the route: singles to ride around and pairs to thread, closer together further down
     const marks = [];
     for (let z = COURSE.z0 - 110, k = 0; z > COURSE.z1; k++) {
-      const prog = (COURSE.z0 - z) / (COURSE.z0 - COURSE.z1), cxz = courseX(z), nearJump = JUMPS.some(([zj]) => z - zj > -45 && z - zj < 30);
+      const prog = (COURSE.z0 - z) / (COURSE.z0 - COURSE.z1), cxz = courseX(z), nearJump = JUMPS.some(([zj]) => z - zj > -40 && z - zj < 22);
       if (!nearJump && !surfaceAt(cxz, z)) {
-        const gate = k % 4 === 3, o = (hash(k * 37 + 5) * 2 - 1) * (COURSE.half - 4);
-        for (const off of gate ? [o * 0.4 - 5.2, o * 0.4 + 5.2] : [o]) { const x = cxz + off; list.push(x, heightAt(x, z) - 0.25, z, 5 + 3.5 * hash(k * 91 + off)); }
+        const gate = k % 3 === 2, o = (hash(k * 37 + 5) * 2 - 1) * (COURSE.half - 3);
+        for (const off of gate ? [o * 0.4 - 4.3, o * 0.4 + 4.3] : [o]) { const x = cxz + off; list.push(x, heightAt(x, z) - 0.25, z, 5 + 3.5 * hash(k * 91 + off)); }
       }
-      z -= lerp(44, 26, prog) * (0.8 + 0.4 * hash(k * 13 + 1));
+      z -= lerp(30, 15, prog) * (0.75 + 0.5 * hash(k * 13 + 1));
     }
     // the forest edge: trees stand close along both sides so the route reads as a cut through the woods
     for (let z = COURSE.z0 + 40, k = 0; z > COURSE.z1 - 40; z -= 4.5, k++) for (const sd of [-1, 1]) for (let r = 0; r < 2; r++) {

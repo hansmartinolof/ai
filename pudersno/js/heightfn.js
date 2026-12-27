@@ -80,25 +80,36 @@ export const WIND = [0.26, 0.966];
 
 // Height of the untouched snow surface in metres.
 // ---- the course: a marked route down the valley, ridden from the upper end towards decreasing z ----
-export const COURSE = { z0: 11300, z1: 900, half: 13 };
-export const courseX = (z) => creekX(z) + 72 + 40 * Math.sin(z * 0.0105 + 0.6) + 14 * Math.sin(z * 0.031);
-// kickers [z, height] and roller sections [z, length]; none on the lakes
-export const JUMPS = [[10950, 1.2], [9700, 1.5], [9050, 1.3], [7700, 1.7], [6900, 1.4], [6350, 1.6], [4900, 1.8], [4350, 1.4], [2800, 1.6], [2100, 1.9], [1400, 1.5]];
-export const ROLLERS = [[9400, 90], [7250, 110], [4650, 100], [2450, 120]];
+export const COURSE = { z0: 11300, z1: 900, half: 10.5 };
+// The route swings from the creek far up the valley side and back, so it climbs, drops and traverses slopes.
+export const courseX = (z) => creekX(z) + 150 + 112 * Math.sin(z * 0.0066 + 0.4) + 16 * Math.sin(z * 0.029);
+// Built features, one roughly every 190 m: [z, kind, size]. Kinds: 0 kicker, 1 rollers, 2 mound, 3 step-down.
+export const FEATURES = [];
+for (let z = 11300 - 170, k = 0; z > 1050; k++) {
+  const onLake = LAKES.some(([c, r]) => Math.abs(z - c) < r * 1.15), prog = (11300 - z) / 10400;
+  if (!onLake) FEATURES.push([z, k % 4, 1 + 0.5 * prog]);
+  z -= 150 + 80 * (0.5 + 0.5 * Math.sin(k * 2.4));
+}
+export const JUMPS = FEATURES.filter((f) => f[1] !== 1).map((f) => [f[0], f[2]]);
 function courseShape(z) {
   let a = 0;
-  for (const [zj, hj] of JUMPS) { const u = z - zj; if (u > -6 && u < 18) a += hj * (u > 0 ? Math.pow(1 - u / 18, 1.6) : sm(-6, 0, u)); }
-  for (const [zr, len] of ROLLERS) { const u = zr - z; if (u > 0 && u < len) a += 0.45 * Math.sin(u / 11 * 6.2832) * sm(0, 12, u) * sm(len, len - 12, u); }
+  for (const [zf, kind, sz] of FEATURES) {
+    const u = z - zf; if (u < -60 || u > 70) continue; // u > 0 is before the feature (the route runs towards smaller z)
+    if (kind === 0) { if (u > -6 && u < 20) a += 1.9 * sz * (u > 0 ? Math.pow(1 - u / 20, 1.5) : sm(-6, 0, u)); }
+    else if (kind === 1) { const v = -u + 5; if (v > 0 && v < 60) a += 0.75 * sz * Math.sin(v / 10 * 6.2832) * sm(0, 8, v) * sm(60, 50, v); }
+    else if (kind === 2) { if (Math.abs(u) < 20) a += 2.4 * sz * (0.5 + 0.5 * Math.cos(u / 20 * Math.PI)); }
+    else if (u > -5 && u < 55) a += 2.6 * sz * (u > 0 ? sm(55, 0, u) : sm(-5, 0, u));
+  }
   return a;
 }
 export function terrainHeight(x, z) {
   const h = rawHeight(x, z), dx = Math.abs(x - courseX(z));
-  if (dx > 46 || z > COURSE.z0 + 120 || z < COURSE.z1 - 120) return h;
+  if (dx > 40 || z > COURSE.z0 + 120 || z < COURSE.z1 - 120) return h;
   // the route is benched level across the fall line and carries the jumps and rollers
-  const w = sm(46, COURSE.half + 3, dx);
+  const w = 0.72 * sm(40, COURSE.half + 2, dx); // some of the side slope is left in, so traverses lean
   // the centre line is smoothed along the route so that only the built jumps throw the sled
-  let c = 0; for (let k = -4; k <= 4; k++) { const zz = z + k * 9; c += rawHeight(courseX(zz), zz) * (5 - Math.abs(k)); }
-  return h + (c / 25 - h) * w + courseShape(z) * sm(COURSE.half + 8, COURSE.half - 2, dx);
+  let c = 0; for (let k = -3; k <= 3; k++) { const zz = z + k * 8; c += rawHeight(courseX(zz), zz) * (4 - Math.abs(k)); }
+  return h + (c / 16 - h) * w + courseShape(z) * sm(COURSE.half + 8, COURSE.half - 2, dx);
 }
 function rawHeight(x, z) {
   const d = x - axisX(z), ad = Math.abs(d), east = d > 0;

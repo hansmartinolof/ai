@@ -96,8 +96,8 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- input
-const keys = {}, inp = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 }, tz = { gas: null, brake: null }, gyro = { asked: false, live: false, last: 0, steer: 0, pitch: 0, p0: null, lean: 0, yaw: 0, up: [0, 1, 0], motion: 0, mt: 0 };
-let rideMode = store.get('ride', matchMedia('(pointer: coarse)').matches ? 'manual' : 'auto'), barsOn = null, biteOn = false; // 'auto': the game leans for you; 'manual' / 'manualInv': lean the phone in, twist the bars out
+const keys = {}, inp = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 }, tz = { gas: null, brake: null }, gyro = { asked: false, live: false, last: 0, steer: 0, pitch: 0, p0: null, lean: 0, yaw: 0, up: [0, 1, 0], motion: 0, mt: 0, n: -Math.PI / 2, sgn: 0, sv: 0, sx: 0, shift: 0 };
+let rideMode = store.get('ride', touch ? 'manual' : 'auto'), barsOn = null, biteOn = false; // 'auto': the game leans for you; 'manual' / 'manualInv': lean the phone in, twist the bars out
 let padPrev = {};
 addEventListener('keydown', (e) => {
   if (e.repeat) return; keys[e.code] = true;
@@ -121,11 +121,12 @@ function onTilt(e) {
   if (Math.hypot(ux, uy) < 0.3) return;
   const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
   const neutral = VIEW.rot ? -90 : ang === 90 ? -90 : (ang === 270 || ang === -90) ? 90 : ang === 180 ? 180 : 0;
-  let d = Math.atan2(-ux, uy) * 180 / Math.PI - neutral; d = ((d + 540) % 360) - 180;
+  let d = Math.atan2(-ux, uy) * 180 / Math.PI - neutral; d = ((d + 540) % 360) - 180; gyro.n = neutral * Math.PI / 180;
   const a = Math.abs(d) < 1.5 ? 0 : (Math.abs(d) - 1.5) / 24;
   gyro.steer = Math.sign(d) * Math.min(1.6, a) * (store.get('invS', false) ? -1 : 1);
-  // the same wheel-like tilt is the lean in manual riding: 26 degrees is all the way over
-  gyro.lean = Math.abs(d) < 2 ? 0 : Math.sign(d) * Math.min(1, (Math.abs(d) - 2) / 24);
+  // The phone is the handlebar: tipping it over is the sled going over with the rider. 40 degrees is all the way,
+  // close to the sled's own lean, so in the driver view the horizon stays level with the real one when the sled follows.
+  gyro.lean = Math.abs(d) < 2 ? 0 : Math.sign(d) * Math.min(1, (Math.abs(d) - 2) / 38);
 }
 // Handlebar twist: turning the phone about the vertical axis, like bars about the steering post. The rotation rate
 // about "up" is integrated; the centre is re-learned slowly whenever the sled is ridden upright, which removes drift.
@@ -136,6 +137,16 @@ function onMotion(e) {
   gyro.yaw += -w * dt;
   gyro.yaw *= Math.exp(-dt / (Math.abs(gyro.lean) < 0.15 ? 1.6 : 9));
   gyro.yaw = clamp(gyro.yaw, -30, 30);
+  // Body shift: shoving the bars sideways. Phones disagree on the sign of the accelerometer, so it is read off gravity
+  // first; then the sideways acceleration is integrated twice with leaks into a short-lived displacement.
+  const ag = e.accelerationIncludingGravity, a = e.acceleration;
+  if (ag && ag.x !== null) { const dg = ag.x * u[0] + ag.y * u[1] + ag.z * u[2]; if (Math.abs(dg) > 5) gyro.sgn = Math.sign(dg); }
+  if (a && a.x !== null && gyro.sgn) {
+    const aR = gyro.sgn * (a.x * Math.cos(gyro.n) + a.y * Math.sin(gyro.n));
+    gyro.sv = (gyro.sv + (Math.abs(aR) > 0.25 ? aR : 0) * dt) * Math.exp(-dt / 0.35);
+    gyro.sx = (gyro.sx + gyro.sv * dt) * Math.exp(-dt / 0.9);
+    gyro.shift = clamp(gyro.sx / 0.07, -0.5, 0.5);
+  }
 }
 function enableTilt() {
   if (gyro.asked || !window.DeviceOrientationEvent) return; gyro.asked = true;
@@ -193,7 +204,7 @@ function readInput() {
   // on a keyboard Q/E lean and A/D turn the bars.
   const tiltNow = touch && gyro.live && performance.now() - gyro.last < 1000, twist = tiltNow && performance.now() - gyro.motion < 1000;
   inp.manual = rideMode !== 'auto' && (touch ? twist : true);
-  if (inp.manual && touch) { const inv = rideMode === 'manualInv' ? -1 : 1; lean = gyro.lean; const y = gyro.yaw; steer = inv * Math.sign(y) * clamp((Math.abs(y) - 1.5) / 15, 0, 1); }
+  if (inp.manual && touch) { const inv = rideMode === 'manualInv' ? -1 : 1; lean = clamp(gyro.lean + gyro.shift, -1, 1); const y = gyro.yaw; steer = inv * Math.sign(y) * clamp((Math.abs(y) - 1.5) / 15, 0, 1); }
   const rate = ks ? 5 : 30; inp.steer += clamp(steer - inp.steer, -rate * frameDt, rate * frameDt);
   inp.throttle = thr; inp.brake = brk; inp.lean = clamp(lean, -1, 1); inp.pitch = clamp(pitch, -1, 1);
 }
@@ -337,7 +348,7 @@ function updateCamera(dt) {
     // on the bars, just behind the rider's helmet
     // the rider's eyes: bars, hood and ski tips in the lower part of the frame, the line ahead above them
     tmp.copy(rPos).addScaledVector(sled.Y, 1.42 + 0.2 * model.stand - model.crouch * 0.6).addScaledVector(Z, -0.52 + 0.06 * model.stand).addScaledVector(sled.X, -model.leanS * (0.22 + 0.2 * model.stand)); camPos.copy(tmp); kp = ky = 1;
-    look.copy(rPos).addScaledVector(Z, 4.2).addScaledVector(sled.Y, -0.4).addScaledVector(sideV, -inp.steer * 1.2); roll = -sled.roll * 0.55; fov = 76 + 8 * sm(6, 32, sp);
+    look.copy(rPos).addScaledVector(Z, 4.2).addScaledVector(sled.Y, -0.4).addScaledVector(sideV, -inp.steer * 1.2); roll = -sled.roll * (inp.manual && touch ? 0.9 : 0.55); fov = 76 + 8 * sm(6, 32, sp);
   } else if (C.scenic) {
     scenic.t += dt;
     const far = camPos.distanceTo(rPos);

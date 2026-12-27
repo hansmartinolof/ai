@@ -42,3 +42,11 @@ Fysiken går att köra i Node: `node --experimental-default-type=module` och imp
 ## Kvalitetsnivåer
 
 Med Grafik: Auto mäts bildfrekvensen under körning. Först sänks upplösningen, sedan nivån: Hög (allt) → Medel (utan FXAA, glesare skugguppdatering, färre partiklar) → Låg (två kaskader i stället för tre, ingen GTAO, ännu färre partiklar). Går det fort höjs nivån igen. Ljus, färger och snöshader är samma på alla nivåer.
+
+## Vatten och is
+
+`heightfn.js` lägger en bäck längs dalbotten och fyra sjöar. `waterField` ger två fält: vattenyta och öppet vatten. Is bär alltid. Tunn is (zonen närmast öppet vatten) brister under 34 km/h, öppet vatten bär över 41 km/h. Sjunker skotern ställs den tillbaka på senaste säkra plats på snö.
+
+## Kameror
+
+C växlar: nära, låg, bred, förare, sida och scenic (klipper mellan förbiåkning, kretsande, låg frontbild och hög översikt).

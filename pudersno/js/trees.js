@@ -2,7 +2,7 @@
 // a spatial grid for collisions and a coarse density map so distant forest still reads on the terrain.
 import * as THREE from './three.module.min.js';
 import { WX, WZ, floorY, forestAt, vnoise } from './heightfn.js';
-import { heightAt, slopeAt } from './terrain.js';
+import { heightAt, slopeAt, surfaceAt } from './terrain.js';
 import { U, LIT_UNIFORMS, GLSL_COMMON, GLSL_SHADOW } from './gfx.js';
 import { mergeGeoms, hash, clamp, lerp, sm, mat4 } from './util.js';
 
@@ -69,7 +69,7 @@ export class Trees {
       const hsh = i * 7919 + j * 104729, x = (i + hash(hsh)) * SP, z = (j + hash(hsh + 1)) * SP;
       if (x < 40 || z < 40 || x > WX - 40 || z > WZ - 40) continue;
       const f = forestAt(x, z), r = hash(hsh + 2);
-      if (r > f * 0.55 + 0.012) continue;
+      if (r > f * 0.55 + 0.012 || f < 0.004 || surfaceAt(x, z)) continue;
       const y = heightAt(x, z), rel = y - floorY(z), tl = 170 + 110 * vnoise(x / 400 + 5, z / 400 + 9);
       if (rel > tl) continue;
       const k = sm(tl, tl - 80, rel); if (r > (f * 0.55 + 0.012) * k) continue;

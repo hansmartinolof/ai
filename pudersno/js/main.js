@@ -1,8 +1,8 @@
 // Pudersnö: game loop, input, camera, HUD. Rendering and simulation live in the other modules.
 import * as THREE from './three.module.min.js';
 import { U } from './gfx.js';
-import { generateHeights, Terrain, heightAt, normalAt } from './terrain.js';
-import { axisX, floorY, WIND, powderAt } from './heightfn.js';
+import { generateHeights, Terrain, heightAt, normalAt, holes, surfaceAt } from './terrain.js';
+import { axisX, floorY, WIND, powderAt, creekX, levelZ } from './heightfn.js';
 import { Sky } from './sky.js';
 import { Trees } from './trees.js';
 import { Shadows } from './shadows.js';
@@ -35,7 +35,7 @@ function applyLevel(l) {
   level = l; if (AUTO) store.set('lvl', l);
   Q.ao = BUILD.ao && l > 0; Q.fxaa = BUILD.fxaa && l > 1; Q.partScale = BUILD.part * [0.4, 0.7, 1][l]; Q.shEvery = l > 1 ? BUILD.every : [1, 2, 4];
   if (shadows) shadows.setCascades(l > 0 ? 3 : 2);
-  if (flakes) flakes.u.uAmount.value = [0.3, 0.5, 0.65][l];
+  if (flakes) flakes.u.uAmount.value = [0.4, 0.7, 0.95][l];
 }
 
 // ---------------------------------------------------------------- renderer
@@ -61,13 +61,13 @@ function sunClear(x, z) {
 function pickSpawn() {
   let best = -1;
   for (let z = 1700; z < 6500; z += 70) for (let o = -240; o <= 240; o += 60) {
-    const x = axisX(z) + o; if (sunClear(x, z) < 1) continue;
+    const x = creekX(z) + o; if (Math.abs(o) < 40 || surfaceAt(x, z) || sunClear(x, z) < 1) continue;
     let s = 0; for (let d = 30; d < 400; d += 40) s += sunClear(x + U.uSunDir.value.x * d, z + U.uSunDir.value.z * d) >= 1 ? 1 : 0;
     s -= Math.abs(heightAt(x + 6, z) - heightAt(x - 6, z)) + Math.abs(heightAt(x, z + 6) - heightAt(x, z - 6)) + (z - 1700) / 2500 + Math.max(0, powderAt(x, z) - 0.6) * 12;
     if (s > best) { best = s; spawn.x = x; spawn.z = z; }
   }
 }
-let state = 'boot', time = 0, acc = 0, frameNo = 0, timeSpeed = 1, camMode = store.get('cam', 0), shake = 0, hi = 0, bestAir = 0;
+let state = 'boot', time = 0, acc = 0, frameNo = 0, timeSpeed = 1, camMode = Math.min(5, store.get('cam2', 0)), shake = 0, hi = 0, bestAir = 0;
 const windV = new THREE.Vector3(WIND[0] * 2.2, 0, WIND[1] * 2.2);
 
 async function boot() {
@@ -82,7 +82,7 @@ async function boot() {
   tracks = new Tracks(renderer, Q, terrain);
   parts = new Particles(Q, terrain.detail); flakes = new Flakes(Q, parts.premult);
   post = new Post(renderer, Q); applyLevel(level);
-  model = new SledModel(Q);
+  model = new SledModel(Q, terrain.detail);
   scene.add(terrain.group, trees.group, sky.dome, model.root, parts.mesh, flakes.mesh);
   sled.place(spawn.x, spawn.z, 0);
   camPos.copy(sled.pos).add(new THREE.Vector3(0, 3, -8)); camDir.set(0, 0, 1);
@@ -187,7 +187,7 @@ function start() {
 let started = false, muted = store.get('mute', false);
 function pause() { if (state !== 'play') return; toggleHelp(false); state = 'pause'; setUI('pause'); audio.setMuted(true); }
 function toggleMute() { muted = !muted; store.set('mute', muted); audio.setMuted(muted); $('bMute').classList.toggle('off', muted); toast(muted ? 'Ljud av' : 'Ljud på', 1.2); }
-function nextCam() { camMode = (camMode + 1) % 3; store.set('cam', camMode); toast(['Kamera: nära', 'Kamera: film', 'Kamera: sida'][camMode], 1.2); }
+function nextCam() { camMode = (camMode + 1) % CAMS.length; store.set('cam2', camMode); scenic.t = 99; toast('Kamera: ' + CAMS[camMode].n, 1.2); }
 function reset() { const yaw = Math.atan2(sled.Z.x, sled.Z.z); sled.place(sled.pos.x, sled.pos.z, yaw); for (const l of lastC) l.ok = false; toast('Uppställd', 1); }
 function goFullscreen() { try { const el = document.documentElement; const p = !document.fullscreenElement && el.requestFullscreen ? el.requestFullscreen() : null; Promise.resolve(p).catch(() => {}).then(() => { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }); } catch (e) { /* not allowed */ } }
 function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* no */ } }
@@ -198,6 +198,7 @@ function toast(text, secs = 2.5) { const el = $('toast'); el.textContent = text;
 const lastC = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, ok: false }));
 const rPos = new THREE.Vector3(), rQuat = new THREE.Quaternion(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), camPos = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), look = new THREE.Vector3();
 const brushT = new Map();
+let sunk = 0, respawnT = 0;
 let frameDt = 1 / 60;
 function step(dt) {
   frameDt = dt; time += dt; frameNo++;
@@ -223,18 +224,26 @@ function step(dt) {
     } else if (e.type === 'brush') {
       if ((brushT.get(e.id) || -9) < time - 3) { brushT.set(e.id, time); emitTree(parts, trees, e.id, 0.25); }
     } else if (e.type === 'rock') { audio.thud(0.35); buzz(25); }
+    else if (e.type === 'crack') { audio.crack(false); parts.burst(sled.pos.x, sled.pos.y - 0.4, sled.pos.z, 6, 2, 1, 0.12, 0.5, 0.5, sled.vel); buzz(12); }
+    else if (e.type === 'icebreak') { holes.push([sled.pos.x, sled.pos.z, 2.6]); if (holes.length > 14) holes.shift(); tracks.stamp(sled.pos.x, sled.pos.z, sled.pos.x + 0.01, sled.pos.z, 2.9, -1, 0); audio.crack(false); }
+    else if (e.type === 'sink') {
+      parts.burst(sled.pos.x, levelZ(sled.pos.z) + 0.1, sled.pos.z, Math.floor(50 * Q.partScale), 4, 5, 0.22, 1.1, 0.4, null);
+      audio.crack(true); audio.thud(0.8); buzz([60, 40, 120]); shake = 0.5; toast(e.water ? 'ÖPPET VATTEN · för långsamt' : 'ISEN BRAST · för långsamt', 2.6);
+    } else if (e.type === 'drowned') { sunk++; respawnT = 1.1; }
     else if (e.type === 'flip') { reset(); toast('Upp igen', 1.4); }
   }
   sled.events.length = 0;
+  if (respawnT > 0) { respawnT -= dt; if (respawnT <= 0) { sled.safeT = sled.safeT || 1; sled.place(sled.safe.x, sled.safe.z, sled.safeYaw); for (const l of lastC) l.ok = false; rPos.copy(sled.pos); rQuat.copy(sled.quat); camPos.copy(sled.pos); camPos.y += 3; scenic.t = 99; toast('Tillbaka på fast mark. Över öppet vatten gäller full gas.', 3.5); } }
   model.root.position.copy(rPos); model.root.quaternion.copy(rQuat);
   model.update(sled, dt, ctl);
   // tracks: two ski grooves and the trench of the track
   tracks.center(sled.pos.x, sled.pos.z);
   for (let i = 0; i < 4; i++) {
     const L = lastC[i]; let x, z, on, w, depth, soft;
-    if (i < 2) { const c = sled.c[i]; x = c.p.x; z = c.p.z; on = c.on; w = 0.14; depth = c.sink + 0.03; soft = 0.35; }
-    else if (i === 2) { const a = sled.c[2], b = sled.c[3]; on = a.on || b.on; x = (a.p.x + b.p.x) / 2; z = (a.p.z + b.p.z) / 2; w = 0.25; depth = (a.sink + b.sink) / 2 + sled.dig + 0.05; soft = 0.6; }
-    else { on = sled.hull > 200 || (sled.c[2].on && sled.c[2].sink > 0.3); x = sled.pos.x + sled.Z.x * 0.3; z = sled.pos.z + sled.Z.z * 0.3; w = 0.46; depth = clamp((sled.c[2].sink + sled.c[0].sink) * 0.45, 0, 0.4); soft = 0.3; }
+    const D = sled.surf ? 0 : sled.powder;
+    if (i < 2) { const c = sled.c[i]; x = c.p.x; z = c.p.z; on = c.on && !sled.surf; w = 0.16; depth = c.sink + 0.03 + 0.14 * D; soft = 0.35; }
+    else if (i === 2) { const a = sled.c[2], b = sled.c[3]; on = (a.on || b.on) && !sled.surf; x = (a.p.x + b.p.x) / 2; z = (a.p.z + b.p.z) / 2; w = 0.29; depth = (a.sink + b.sink) / 2 + sled.dig + 0.05 + 0.24 * D; soft = 0.6; }
+    else { on = !sled.surf && (sled.hull > 200 || sled.c[2].on); x = sled.pos.x + sled.Z.x * 0.3; z = sled.pos.z + sled.Z.z * 0.3; w = 0.56; depth = clamp((sled.c[2].sink + sled.c[0].sink) * 0.45 + 0.13 * D, 0, 0.45); soft = 0.25; }
     if (on) { if (L.ok && Math.hypot(x - L.x, z - L.z) < 4) tracks.stamp(L.x, L.z, x, z, w, depth, depth * 0.3 + 0.015, soft); L.x = x; L.z = z; }
     L.ok = on;
   }
@@ -242,7 +251,7 @@ function step(dt) {
   // particles
   if (playing || state === 'menu') emitSled(parts, sled, dt, Q);
   camera.getWorldDirection(tmp); tmp.y = 0; tmp.normalize();
-  emitAmbient(parts, camera.position, tmp, dt, Q, 0.6 + 0.4 * Math.sin(time * 0.13));
+  emitAmbient(parts, camera.position, tmp, dt, Q, 1.1 + 0.5 * Math.sin(time * 0.13));
   parts.update(dt, windV);
   updateCamera(dt);
   // light
@@ -276,27 +285,51 @@ function hud() {
 }
 
 // ---------------------------------------------------------------- camera
-const CAMS = [{ d: 5.6, h: 2.0, la: 2.6 }, { d: 9.5, h: 3.1, la: 4 }, { d: 7, h: 1.5, la: 1.5 }];
+// Chase views sit close to the sled. Scenic cuts between film shots: a fly-by, a slow orbit, a low front tracking shot, a high wide.
+const CAMS = [{ n: 'Nära', d: 3.9, h: 1.45, la: 2.4 }, { n: 'Låg', d: 3.2, h: 0.7, la: 3 }, { n: 'Bred', d: 7.5, h: 2.7, la: 4 }, { n: 'Förare', pov: 1 }, { n: 'Sida', side: 1, d: 5.2, h: 1.1, la: 1.2 }, { n: 'Scenic', scenic: 1 }];
+const scenic = { shot: -1, t: 99, dur: 6, p: new THREE.Vector3(), side: 1, ang: 0 }, sideV = new THREE.Vector3();
 function updateCamera(dt) {
-  const sp = sled.speed, C = CAMS[camMode], Z = sled.Z;
+  const sp = sled.speed, C = CAMS[state === 'menu' ? 5 : camMode], Z = sled.Z;
   tmp.set(Z.x, 0, Z.z); if (tmp.lengthSq() < 1e-4) tmp.set(0, 0, 1); tmp.normalize();
   if (sp > 2) { const k = sm(2, 12, sp) * 0.65; tmp.multiplyScalar(1 - k).addScaledVector(tmp2.set(sled.vel.x, 0, sled.vel.z).normalize(), k).normalize(); }
-  const kd = state === 'menu' ? 0.6 : 3.2; camDir.lerp(tmp, 1 - Math.exp(-kd * dt)).normalize();
-  if (state === 'menu') { const a = time * 0.12; tmp.set(Math.sin(a), 0, Math.cos(a)); camDir.copy(tmp); }
-  const dist = C.d + sp * 0.05 + (sled.air > 0.2 ? 1.2 : 0);
-  if (camMode === 2 && state !== 'menu') { tmp2.set(camDir.z, 0, -camDir.x); tmp.copy(rPos).addScaledVector(tmp2, C.d).addScaledVector(camDir, 2.5 + sp * 0.1); tmp.y += C.h; }
-  else { tmp.copy(rPos).addScaledVector(camDir, -dist); tmp.y += C.h + (state === 'menu' ? 0.4 : 0); }
-  const kp = 1 - Math.exp(-7 * dt), ky = 1 - Math.exp(-4.5 * dt);
-  camPos.x += (tmp.x - camPos.x) * kp; camPos.z += (tmp.z - camPos.z) * kp; camPos.y += (tmp.y - camPos.y) * ky;
-  if (camPos.distanceTo(rPos) > 60) camPos.copy(tmp);
-  const minY = heightAt(camPos.x, camPos.z) + 0.85; if (camPos.y < minY) camPos.y = minY;
-  look.copy(rPos).addScaledVector(camDir, C.la + sp * 0.1); look.y += 0.85;
+  camDir.lerp(tmp, 1 - Math.exp(-3.2 * dt)).normalize(); sideV.set(camDir.z, 0, -camDir.x);
+  let fov = 58 + 14 * sm(6, 32, sp), cut = false, kp = 1 - Math.exp(-8 * dt), ky = 1 - Math.exp(-5 * dt), roll = -sled.roll * 0.1;
+  look.copy(rPos); look.y += 0.75;
+  if (C.pov) {
+    // on the bars, just behind the rider's helmet
+    tmp.copy(rPos).addScaledVector(sled.Y, 1.42).addScaledVector(Z, -0.62); camPos.copy(tmp); kp = ky = 1;
+    look.copy(rPos).addScaledVector(Z, 9).addScaledVector(sled.Y, 0.6); roll = -sled.roll * 0.5; fov += 8;
+  } else if (C.scenic) {
+    scenic.t += dt;
+    const far = camPos.distanceTo(rPos);
+    if (scenic.t > scenic.dur || far > 70 || (scenic.shot === 0 && scenic.t > 1.5 && far > 34)) {
+      scenic.shot = (scenic.shot + 1) % 4; scenic.t = 0; scenic.side = Math.random() < 0.5 ? 1 : -1; scenic.dur = 5 + Math.random() * 2.5; cut = true;
+      if (scenic.shot === 0) { // fly-by: the camera waits beside the line and the sled comes past
+        scenic.p.copy(rPos).addScaledVector(camDir, 10 + sp * 2.0).addScaledVector(sideV, scenic.side * (5 + Math.random() * 4)); scenic.p.y = heightAt(scenic.p.x, scenic.p.z) + 0.9 + Math.random();
+      }
+      scenic.ang = Math.atan2(camDir.x, camDir.z) + Math.PI + scenic.side * 0.9;
+    }
+    if (scenic.shot === 0) { tmp.copy(scenic.p); fov = 34; kp = ky = 1; }
+    else if (scenic.shot === 1) { scenic.ang += dt * 0.28 * scenic.side; tmp.set(rPos.x + Math.sin(scenic.ang) * 8.5, rPos.y + 2.6, rPos.z + Math.cos(scenic.ang) * 8.5); fov = 46; }
+    else if (scenic.shot === 2) { tmp.copy(rPos).addScaledVector(camDir, 7.5 + sp * 0.12).addScaledVector(sideV, scenic.side * 2.6); tmp.y += 0.5; fov = 42; }
+    else { tmp.copy(rPos).addScaledVector(camDir, -20).addScaledVector(sideV, scenic.side * 11); tmp.y += 10; fov = 40; look.addScaledVector(camDir, 6); }
+    roll = 0;
+  } else if (C.side) {
+    tmp.copy(rPos).addScaledVector(sideV, C.d).addScaledVector(camDir, 1.5 + sp * 0.06); tmp.y += C.h; look.addScaledVector(camDir, C.la);
+  } else {
+    tmp.copy(rPos).addScaledVector(camDir, -(C.d + sp * 0.035 + (sled.air > 0.2 ? 0.8 : 0))); tmp.y += C.h;
+    look.addScaledVector(camDir, C.la + sp * 0.08);
+  }
+  if (cut || camPos.distanceTo(tmp) > 60) camPos.copy(tmp);
+  else { camPos.x += (tmp.x - camPos.x) * kp; camPos.z += (tmp.z - camPos.z) * kp; camPos.y += (tmp.y - camPos.y) * ky; }
+  const minY = heightAt(camPos.x, camPos.z) + (C.pov ? 0.2 : 0.55); if (camPos.y < minY) camPos.y = minY;
   shake = Math.max(0, shake - dt * 1.8);
-  const eng = state === 'play' ? 0.004 * sled.throttle + shake * 0.11 : 0;
+  const eng = state === 'play' && !C.scenic ? 0.003 * sled.throttle + 0.0004 * sp + shake * 0.1 : 0;
   camera.position.copy(camPos); camera.position.x += (Math.random() - 0.5) * eng; camera.position.y += (Math.random() - 0.5) * eng;
   camera.up.set(0, 1, 0); camera.lookAt(look);
-  camera.rotateZ(-sled.roll * 0.12 * (state === 'play' ? 1 : 0) + inp.steer * -0.02);
-  const fov = 60 + 15 * sm(6, 32, sp); if (Math.abs(fov - camera.fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
+  camera.rotateZ(roll * (state === 'play' ? 1 : 0));
+  if (cut) camera.fov = fov;
+  if (Math.abs(fov - camera.fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld(true);
 }
 
@@ -350,5 +383,5 @@ let quick = 0;
 addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 setupTouch();
 window.__ps = { THREE, sled, inp, keys, Q, U, step, render, renderer, camera, scene, audio, get sky() { return sky; }, get terrain() { return terrain; }, get trees() { return trees; }, get parts() { return parts; }, get post() { return post; }, get tracks() { return tracks; }, get model() { return model; },
-  start, state: () => state, level: () => level, applyLevel, setTime: (t) => { sky.setTime(t, true); for (let i = 0; i < 3; i++) terrain.updateShadow(true); }, setCam: (m) => { camMode = m; }, sim(secs, input) { state = 'play'; for (let t = 0; t < secs; t += 1 / 60) { Object.assign(keys, input || {}); step(1 / 60); } }, ready: false };
+  start, state: () => state, level: () => level, applyLevel, setTime: (t) => { sky.setTime(t, true); for (let i = 0; i < 3; i++) terrain.updateShadow(true); }, setCam: (m) => { camMode = m; scenic.t = 99; }, scenic, sim(secs, input) { state = 'play'; for (let t = 0; t < secs; t += 1 / 60) { Object.assign(keys, input || {}); step(1 / 60); } }, ready: false };
 boot().then(() => { window.__ps.ready = true; }).catch((e) => { console.error(e); $('bootMsg').textContent = 'Något gick fel: ' + e.message; });

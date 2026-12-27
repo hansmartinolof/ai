@@ -1,12 +1,30 @@
 // The valley: height field (CPU copy for physics, float texture for the GPU), baked normal/rock/sky-visibility map,
 // mountain shadow map that follows the sun, and the camera-centred clipmap that draws the snow.
 import * as THREE from './three.module.min.js';
-import { CELL, NX, NZ, WX, WZ, terrainHeight, WIND } from './heightfn.js';
+import { CELL, NX, NZ, WX, WZ, terrainHeight, WIND, waterField, creekX } from './heightfn.js';
 import { U, LIT_UNIFORMS, GLSL_COMMON, GLSL_SHADOW, fsPass, fsMaterial } from './gfx.js';
 
 export let H = null; // Float32Array NX*NZ
+export let WAT = null; // Uint8Array NX*NZ*2: water presence, open water (see waterField)
+export const holes = []; // places where the ice has broken: [x, z, r]
+function buildWater() {
+  WAT = new Uint8Array(NX * NZ * 2); const o = [0, 0];
+  for (let j = 0; j < NZ; j++) { const z = j * CELL, cx = creekX(z), i0 = Math.max(0, Math.floor((cx - 340) / CELL)), i1 = Math.min(NX - 1, Math.ceil((cx + 340) / CELL));
+    for (let i = i0; i <= i1; i++) { waterField(i * CELL, z, o); const k = (j * NX + i) * 2; WAT[k] = o[0] * 255; WAT[k + 1] = o[1] * 255; } }
+}
+const _w = [0, 0];
+// Surface under a point: 0 snow, 1 ice, 2 thin ice, 3 open water. Same bilinear lookup as the shader.
+export function surfaceAt(x, z) {
+  const gx = x / CELL, gz = z / CELL, ix = Math.floor(gx), iz = Math.floor(gz); if (ix < 0 || iz < 0 || ix >= NX - 1 || iz >= NZ - 1) return 0;
+  const tx = gx - ix, tz = gz - iz, k = (iz * NX + ix) * 2, a = WAT[k], b = WAT[k + 2], c = WAT[k + NX * 2], d = WAT[k + NX * 2 + 2];
+  const W = (a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz) / 255; if (W < 0.5) return 0;
+  for (const h of holes) if ((x - h[0]) * (x - h[0]) + (z - h[1]) * (z - h[1]) < h[2] * h[2]) return 3;
+  const a1 = WAT[k + 1], b1 = WAT[k + 3], c1 = WAT[k + NX * 2 + 1], d1 = WAT[k + NX * 2 + 3], O = (a1 + (b1 - a1) * tx + (c1 - a1) * tz + (a1 - b1 - c1 + d1) * tx * tz) / 255;
+  return O > 0.5 ? 3 : O > 0.2 ? 2 : 1;
+}
 
-export async function generateHeights(onProgress) {
+export async function generateHeights(onProgress) { await genH(onProgress); buildWater(); }
+async function genH(onProgress) {
   H = new Float32Array(NX * NZ);
   const BAND = 48, jobs = [];
   for (let z = 0; z < NZ; z += BAND) jobs.push([z, Math.min(NZ, z + BAND)]);
@@ -81,7 +99,7 @@ float hBilin(vec2 xz){
 const SNOW_VERT = /* glsl */`
 ${HEIGHT_GLSL}
 uniform vec4 uLevel;      // scale, origin x, origin z, half grid size
-uniform sampler2D uTrack; uniform vec4 uTrackRect; uniform vec3 uTrackFade;
+uniform sampler2D uTrack, uWater; uniform vec4 uTrackRect; uniform vec3 uTrackFade;
 varying vec3 vW;
 void main(){
   vec2 g = position.xz; float s = uLevel.x;
@@ -93,7 +111,11 @@ void main(){
     vec2 tuv = (xz - uTrackRect.xy) / uTrackRect.z;
     float f = 1. - smoothstep(0.62, 0.88, max(abs(xz.x - uTrackFade.x), abs(xz.y - uTrackFade.y)) / uTrackFade.z);
     f *= smoothstep(0., 0.03, min(min(tuv.x, tuv.y), 1. - max(tuv.x, tuv.y)));
-    if (f > 0.) { vec4 t = textureLod(uTrack, tuv, 0.); h += (t.g * (1. - smoothstep(0., 0.05, t.r)) - t.r) * f; }
+    if (f > 0.) {
+      vec4 t = textureLod(uTrack, tuv, 0.);
+      float ice = smoothstep(0.47, 0.53, textureLod(uWater, (xz / 4.0 + 0.5) / vec2(1024.0, 3072.0), 0.).r);
+      h += (t.g * (1. - smoothstep(0., 0.05, t.r)) - t.r) * f * (1. - ice) - 0.3 * smoothstep(0.4, 0.6, t.b) * ice;
+    }
   }
   // past the edge of the map the ground falls away, so the rim reads as peaks instead of a cut plateau
   vec2 over = max(vec2(0.), max(-xz, xz - vec2(4096.0, 12288.0)));
@@ -105,7 +127,7 @@ void main(){
 const SNOW_FRAG = /* glsl */`
 ${GLSL_COMMON}
 ${GLSL_SHADOW}
-uniform sampler2D uBake, uDetail, uTrack, uForest;
+uniform sampler2D uBake, uDetail, uTrack, uForest, uWater;
 uniform vec4 uTrackRect, uInner;
 uniform float uTrackTexel, uGlitter, uForestFar;
 varying vec3 vW;
@@ -139,17 +161,19 @@ void main(){
   vec2 dn = WINDV * a1.x + vec2(-WINDV.y, WINDV.x) * a1.y * 2.2 + (d2.rg - 0.5) * 0.22 + (d3.rg - 0.5) * 0.16 * nearF;
   float rock = smoothstep(0.42, 0.6, bk.a + (d2.b - 0.5) * 0.35 + (d1.b - 0.5) * 0.25);
   // tracks
-  float trk = 0., cav = 0., tsh = 1.;
+  float trk = 0., cav = 0., tsh = 1., hole = 0.;
+  vec2 wt = texture(uWater, (vW.xz / 4.0 + 0.5) / vec2(1024.0, 3072.0)).rg;
+  float ice = smoothstep(0.47, 0.53, wt.r);
   vec2 tuv = (vW.xz - uTrackRect.xy) / uTrackRect.z;
   float tedge = min(min(tuv.x, tuv.y), 1. - max(tuv.x, tuv.y));
   if (tedge > 0.) {
     float fade = smoothstep(0., 0.04, tedge), e = uTrackTexel / uTrackRect.z;
     vec4 t0 = texture(uTrack, tuv);
-    float hc = toff(t0);
+    float hc = toff(t0); hole = smoothstep(0.4, 0.6, t0.b) * fade;
     float hx = toff(texture(uTrack, tuv + vec2(e, 0.))) - toff(texture(uTrack, tuv - vec2(e, 0.)));
     float hz = toff(texture(uTrack, tuv + vec2(0., e))) - toff(texture(uTrack, tuv - vec2(0., e)));
-    dn += vec2(hx, hz) / (2. * uTrackTexel) * fade * 1.3;
-    trk = smoothstep(0.012, 0.07, t0.r) * fade; cav = t0.r * fade;
+    dn += vec2(hx, hz) / (2. * uTrackTexel) * fade * 1.3 * (1. - ice);
+    trk = smoothstep(0.012, 0.07, t0.r) * fade * (1. - ice); cav = t0.r * fade * (1. - ice);
     if (abs(hx) + abs(hz) + t0.r + t0.g > 0.002) {
       float lh = max(length(uSunDir.xz), 1e-3); vec2 ld = uSunDir.xz / lh; float te = uSunDir.y / lh, occ = 0.;
       for (int i = 1; i <= 6; i++) {
@@ -192,6 +216,29 @@ void main(){
     vec3 rc = ralb * (uSunCol * max(ndl, 0.) * sh + amb * ao) + uSunCol * sh * ggx(ndh, 0.3) * 0.04 * max(ndl, 0.);
     rc += ralb * headlight(vW, N, 0.);
     col = mix(col, rc, rock);
+  }
+  // frozen creek and lakes: clear dark ice with cracks and drifted snow, and open water where the current keeps it clear
+  if (ice > 0.001) {
+    float open = max(smoothstep(0.47, 0.53, wt.g), hole), thin = smoothstep(0.18, 0.42, wt.g) * (1. - open);
+    vec2 r1 = texture(uDetail, vW.xz / 7. + vec2(uTime * 0.035, uTime * 0.02)).rg - 0.5, r2 = texture(uDetail, vW.zx / 2.3 - vec2(uTime * 0.05, 0.)).rg - 0.5;
+    vec3 Nw = normalize(vec3((r1.x + r2.x * 0.6) * 0.5 * open + (d2.r - 0.5) * 0.03, 1., (r1.y + r2.y * 0.6) * 0.5 * open + (d2.g - 0.5) * 0.03));
+    vec3 Rw = reflect(-V, Nw); Rw.y = abs(Rw.y);
+    float fr = 0.03 + 0.97 * pow(1. - max(dot(Nw, V), 0.), 5.);
+    float shw = mtn; if (shw > 0.003) shw *= sunShadow(vW, vec3(0., 1., 0.));
+    vec3 refl = envLod(Rw, mix(1.2, 0.3, open)) * fr;
+    float sg = ggx(max(dot(Nw, normalize(L + V)), 0.), mix(0.012, 0.004, open));
+    vec3 spec = uSunCol * shw * min(sg, 600.) * fr * max(dot(Nw, L), 0.);
+    // cracks: thin white veins, dense near open water
+    float c1 = texture(uDetail, vW.xz / 31.).b, c2 = texture(uDetail, vW.zx / 9.7 + 0.31).b;
+    float crack = (1. - smoothstep(0.003, 0.012, abs(c1 - 0.5))) * 0.6 + (1. - smoothstep(0.004, 0.02, abs(c2 - 0.5))) * (0.25 + 1.5 * thin);
+    vec3 lightW = uSunCol * max(L.y, 0.) * shw + amb;
+    vec3 iceC = mix(vec3(0.07, 0.17, 0.21), vec3(0.015, 0.06, 0.085), thin) * lightW * (0.75 + 0.5 * d2.b) + vec3(0.6, 0.75, 0.8) * crack * lightW * 0.35 + refl + spec + vec3(0.2, 0.5, 0.6) * headlight(vW, Nw, 0.) * 0.2;
+    vec3 watC = vec3(0.004, 0.016, 0.022) * lightW + refl + spec;
+    vec3 wc = mix(iceC, watC, open);
+    // wind-blown snow lying in patches on the ice, and a snow rim at the shore
+    float drift = smoothstep(0.56, 0.72, d1.b * 0.6 + d2.b * 0.5 + (1. - ice) * 0.6) * (1. - open) * (1. - thin);
+    wc = mix(wc, col, drift * 0.85);
+    col = mix(col, wc, ice);
   }
   // distant forest, beyond where single trees are drawn
   float ff = texture(uForest, vW.xz * uWorldInv).r * smoothstep(uForestFar * 0.75, uForestFar, dist);
@@ -253,6 +300,7 @@ export class Terrain {
     // detail normal map: tileable noise, rg = slope, b = height
     this.detail = makeDetail(256);
     this.forestTex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RedFormat); this.forestTex.needsUpdate = true;
+    this.waterTex = new THREE.DataTexture(WAT, NX, NZ, THREE.RGFormat); this.waterTex.minFilter = this.waterTex.magFilter = THREE.LinearFilter; this.waterTex.needsUpdate = true;
     // clipmap
     const N = Q.clipN, half = N / 2, pos = new Float32Array((N + 1) * (N + 1) * 3), idx = new Uint32Array(N * N * 6);
     let k = 0;
@@ -263,7 +311,7 @@ export class Terrain {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
     this.track = { uTrack: { value: null }, uTrackRect: { value: new THREE.Vector4(0, 0, 1, 0) }, uTrackFade: { value: new THREE.Vector3(0, 0, 1) }, uTrackTexel: { value: 0.125 } };
-    this.shared = { ...LIT_UNIFORMS(), uHeight, uBake: { value: this.bake.texture }, uDetail: { value: this.detail }, uForest: { value: this.forestTex },
+    this.shared = { ...LIT_UNIFORMS(), uHeight, uBake: { value: this.bake.texture }, uDetail: { value: this.detail }, uForest: { value: this.forestTex }, uWater: { value: this.waterTex },
       uGlitter: { value: 1 }, uForestFar: { value: Q.treeFar }, ...this.track };
     this.levels = []; this.group = new THREE.Group();
     const L = this.L = 10;

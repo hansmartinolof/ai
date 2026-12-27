@@ -14,7 +14,8 @@ void main(){
   float t = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-6), 0., 1.), d = length(ap - ab * t), w = vPar.x;
   float dep = vPar.y * (1. - smoothstep(w * vPar.w, w, d));
   float rim = vPar.z * smoothstep(w * 0.85, w * 1.2, d) * (1. - smoothstep(w * 1.3, w * 2.1, d));
-  gl_FragColor = vec4(dep, rim, 0., 0.);
+  // negative depth marks broken ice: a hole of open water
+  gl_FragColor = vPar.y < 0. ? vec4(0., 0., 1. - smoothstep(w * 0.6, w, d), 0.) : vec4(dep, rim, 0., 0.);
 }`;
 const SHIFT_FRAG = /* glsl */`
 uniform sampler2D uSrc; uniform ivec2 uOff; uniform int uSize;
@@ -101,8 +102,8 @@ void main(){
   vec3 toCam = normalize(cameraPosition - wp); float mu = max(dot(-toCam, uSunDir), 0.);
   float sh = shadowAt(wp);
   // snow dust scatters forward: it lights up when the sun is behind it
-  vLit = uSunCol * sh * (0.5 + 1.6 * pow(mu, 4.) + 5. * pow(mu, 28.)) + headAt(wp) * 0.9;
-  vAmb = textureLod(uEnv, eqUV(vec3(0., 1., 0.)), 5.3).rgb * 0.95 + textureLod(uEnv, eqUV(vec3(0., -1., 0.)), 5.3).rgb * 0.5;
+  vLit = uSunCol * sh * (0.38 + 1.6 * pow(mu, 4.) + 5. * pow(mu, 28.)) + headAt(wp) * 0.9;
+  vAmb = textureLod(uEnv, eqUV(vec3(0., 1., 0.)), 5.3).rgb * 1.25 + textureLod(uEnv, eqUV(vec3(0., -1., 0.)), 5.3).rgb * 0.7;
   vSunV = (viewMatrix * vec4(uSunDir, 0.)).xyz;
 }`;
 const PART_FRAG = /* glsl */`
@@ -187,7 +188,7 @@ export function emitSled(ps, s, dt, Q) {
   const sp = s.speed, slip = Math.abs(s.slip), onT = s.loadT > 150;
   // roost off the back of the track
   if (onT) {
-    const power = Math.min(slip, 26) * 0.9 + sp * 0.25, n = power * (0.55 + s.powder) * 60 * dt * k * 0.3;
+    const power = Math.min(slip, 26) * 0.9 + sp * 0.25, n = power * (0.55 + s.powder) * 60 * dt * k * 0.62 * (s.surf ? 0.25 : 1);
     _p.copy(s.pos).addScaledVector(Z, -1.55).addScaledVector(Y, -0.42);
     const back = clamp(s.vt * 0.3 + slip * 0.32, 0, 13), up = 1.2 + slip * 0.24 + sp * 0.05;
     for (let i = 0, m = Math.floor(n + Math.random()); i < m; i++) {
@@ -197,9 +198,27 @@ export function emitSled(ps, s, dt, Q) {
         chunk ? 0.05 + Math.random() * 0.07 : 0.22 + Math.random() * 0.25, chunk ? 0.6 + Math.random() * 0.6 : 0.9 + Math.random() * 1.3, chunk ? 0.9 : 0.16 + Math.random() * 0.12, chunk ? 0.5 : 2.2 + Math.random() * 2.2);
     }
   }
+  // the sled floats through deep powder like a boat: a bow wave off each ski and a plume of fine dust that hangs behind
+  if (sp > 4 && !s.surf && s.loadS + s.loadT > 300) {
+    const amt = Math.min(sp, 26) * (0.35 + s.powder) * 60 * dt * k;
+    for (let side = -1; side <= 1; side += 2) for (let j = 0, m = Math.floor(amt * 0.11 + Math.random()); j < m; j++) {
+      _p.copy(s.pos).addScaledVector(Z, 1.0 + Math.random() * 0.6).addScaledVector(X, side * (0.45 + Math.random() * 0.2)).addScaledVector(Y, -0.4);
+      const out = (1.5 + Math.random() * 2.5 + sp * 0.07) * side;
+      ps.spawn(Math.random() < 0.25 ? 1 : 0, _p.x, _p.y, _p.z, v.x * 0.7 + X.x * out, 1.4 + Math.random() * 2.2 + sp * 0.05, v.z * 0.7 + X.z * out, 0.24 + Math.random() * 0.28, 0.7 + Math.random() * 0.8, 0.2 + Math.random() * 0.14, 2.6 + Math.random() * 2);
+    }
+    for (let j = 0, m = Math.floor(amt * 0.035 + Math.random()); j < m; j++) {
+      _p.copy(s.pos).addScaledVector(Z, -1.8 - Math.random()).addScaledVector(Y, 0.1 + Math.random() * 0.5);
+      ps.spawn(0, _p.x + rnd(0.5), _p.y, _p.z + rnd(0.5), v.x * 0.25 + rnd(0.8), 0.5 + Math.random() * 1.2, v.z * 0.25 + rnd(0.8), 0.7 + Math.random() * 0.6, 3 + Math.random() * 2.5, 0.05 + Math.random() * 0.035, 3.5 + Math.random() * 2.5);
+    }
+  }
+  // skimming open water throws a rooster tail of spray
+  if (s.surf === 3 && sp > 5 && !s.sinking) for (let j = 0, m = Math.floor(sp * 0.5 * 60 * dt * k + Math.random()); j < m; j++) {
+    _p.copy(s.pos).addScaledVector(Z, -1.2 + Math.random() * 2.2).addScaledVector(X, rnd(0.5)).addScaledVector(Y, -0.45);
+    ps.spawn(Math.random() < 0.5 ? 1 : 0, _p.x, _p.y, _p.z, v.x * 0.45 + X.x * rnd(3), 2 + Math.random() * 3.5, v.z * 0.45 + X.z * rnd(3), 0.12 + Math.random() * 0.16, 0.5 + Math.random() * 0.6, 0.3, 2.2);
+  }
   // skis and track ploughing: bow spray, and a wall of snow off the outside edge in a carve
   for (let i = 0; i < 6; i++) {
-    const c = s.c[i]; if (!c.on || sp < 2.5) continue;
+    const c = s.c[i]; if (!c.on || sp < 2.5 || s.surf) continue;
     const lat = c.vlat, side = Math.abs(lat), isSki = i < 2;
     let n = (isSki ? sp * c.sink * 3.2 : 0) + clamp(side - 1.2, 0, 9) * (isSki ? 5 : 8) * (0.4 + c.sink * 2);
     n *= 60 * dt * k * 0.22;
@@ -212,8 +231,8 @@ export function emitSled(ps, s, dt, Q) {
     }
   }
   // nose under: powder rolls over the hood and into the rider's face
-  if (s.nose > 0.02 && sp > 3.5) {
-    const n = clamp(s.nose * 4, 0, 1.6) * sp * 0.5 * 60 * dt * k * 0.35;
+  if (s.nose > -0.12 && sp > 3.5 && !s.surf) {
+    const n = clamp((s.nose + 0.12) * 3.2, 0, 1.6) * sp * 0.5 * 60 * dt * k * 0.4;
     _p.copy(s.pos).addScaledVector(Z, 1.25).addScaledVector(Y, 0.0);
     for (let j = 0, m = Math.floor(n + Math.random()); j < m; j++)
       ps.spawn(0, _p.x + X.x * rnd(0.4), _p.y + Math.random() * 0.25, _p.z + X.z * rnd(0.4), v.x * 0.8 + X.x * rnd(1.6), v.y * 0.5 + 1.2 + Math.random() * 2.4, v.z * 0.8 + X.z * rnd(1.6),

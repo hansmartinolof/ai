@@ -1,8 +1,8 @@
 // Snowmobile dynamics at a fixed 120 Hz: rigid body, two sprung skis and a sprung track on soft snow.
 // Body frame: +Z forward, +Y up, +X left. Origin is the centre of mass.
 import * as THREE from './three.module.min.js';
-import { heightAt, normalAt } from './terrain.js';
-import { powderAt, WX, WZ } from './heightfn.js';
+import { heightAt, normalAt, surfaceAt } from './terrain.js';
+import { powderAt, levelZ, WX, WZ } from './heightfn.js';
 import { clamp, sm } from './util.js';
 
 export const DT = 1 / 120;
@@ -31,6 +31,7 @@ export class Sled {
     this.dig = 0; this.settle = 0; this.stuckT = 0; this.rocks = 0; this.lastLeanSign = 0; this.lastRockT = -9; this.time = 0;
     this.steerAngle = 0; this.roll = 0; this.pitch = 0; this.air = 0; this.airStart = V(); this.grounded = true; this.airPeak = 0;
     this.speed = 0; this.vlong = 0; this.powder = 0.6; this.nose = 0; this.loadT = 0; this.loadS = 0; this.gload = 1;
+    this.surf = 0; this.sinking = false; this.wetT = 0; this.thinT = 0; this.crackT = 0; this.landT = 9; this.safe = V(); this.safeYaw = 0; this.safeT = 0;
     this.events = []; this.throttle = 0; this.reverse = false; this.flipT = 0; this.lean = 0; this.pitchIn = 0; this.hull = 0;
     this._f = V(); this._t = V(); this._a = V(); this._b = V(); this._c = V(); this._n = V(); this._tf = V(); this._tl = V(); this._r = V(); this._vp = V();
   }
@@ -39,7 +40,8 @@ export class Sled {
     const n = normalAt(x, z, this._n, 2), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.quat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n).multiply(q);
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
-    this.vt = 0; this.dig = 0; this.settle = 0; this.air = 0; this.stuckT = 0; this.flipT = 0;
+    this.vt = 0; this.dig = 0; this.settle = 0; this.air = 0; this.stuckT = 0; this.flipT = 0; this.sinking = false; this.wetT = 0; this.thinT = 0; this.landT = 9;
+    if (!this.safeT) { this.safe.copy(this.pos); this.safeYaw = yaw; }
     for (const c of this.c) { c.sink = 0.1; c.comp = 0; c.f = 0; }
   }
   // The rider stamps down and pushes off: a small hop to clear a lip or unweight the sled.
@@ -56,7 +58,24 @@ export class Sled {
     const X = s.X.set(1, 0, 0).applyQuaternion(s.quat), Y = s.Y.set(0, 1, 0).applyQuaternion(s.quat), Z = s.Z.set(0, 0, 1).applyQuaternion(s.quat);
     const F = s._f.set(0, -MASS * G, 0), T = s._t.set(0, 0, 0);
     const speed = s.speed = s.vel.length(), vlong = s.vlong = s.vel.dot(Z);
-    const D = s.powder = powderAt(s.pos.x, s.pos.z);
+    // what is under the sled: snow, ice, thin ice or open water
+    const surf = s.surf = surfaceAt(s.pos.x, s.pos.z), hspeed = Math.hypot(s.vel.x, s.vel.z), lowY = s.pos.y - heightAt(s.pos.x, s.pos.z) < 1.3;
+    if (s.sinking) {
+      // through the ice or into the water: the sled goes down
+      s.vel.y -= G * 0.45 * dt; s.vel.multiplyScalar(1 - dt * 2.2); s.w.multiplyScalar(1 - dt * 2.5); s.w.addScaledVector(X, 0.9 * dt);
+      s.pos.addScaledVector(s.vel, dt);
+      const q0 = s.quat, w0 = s.w, ax0 = w0.x * dt * 0.5, ay0 = w0.y * dt * 0.5, az0 = w0.z * dt * 0.5, x0 = q0.x, y0 = q0.y, z0 = q0.z, ww = q0.w;
+      q0.x += ax0 * ww + ay0 * z0 - az0 * y0; q0.y += ay0 * ww + az0 * x0 - ax0 * z0; q0.z += az0 * ww + ax0 * y0 - ay0 * x0; q0.w += -ax0 * x0 - ay0 * y0 - az0 * z0; q0.normalize();
+      s.vt *= 1 - dt * 3; s.rpm += (1300 - s.rpm) * dt * 2; s.throttle = 0; s.loadT = 0; s.slip = 0; s.grounded = false; s.nose = 0; for (const c of s.c) c.on = false;
+      if (s.pos.y < levelZ(s.pos.z) - 2.4 && !s.drowned) { s.drowned = true; s.events.push({ type: 'drowned' }); }
+      return;
+    }
+    if (lowY && surf === 3) { if (hspeed < 11.5) s.wetT += dt; else s.wetT = Math.max(0, s.wetT - dt); if (s.wetT > 0.22) { s.sinking = true; s.drowned = false; s.events.push({ type: 'sink', water: true }); } }
+    else if (lowY && surf === 2) {
+      if (hspeed < 9.5) { s.thinT += dt; if (s.thinT > 0.3) { s.sinking = true; s.drowned = false; s.events.push({ type: 'icebreak' }); s.events.push({ type: 'sink', water: false }); } }
+      else { s.thinT = 0; if (s.time - s.crackT > 0.25) { s.crackT = s.time; s.events.push({ type: 'crack' }); } }
+    } else { s.wetT = 0; s.thinT = 0; }
+    const hard = surf > 0, D = s.powder = hard ? 0.03 : powderAt(s.pos.x, s.pos.z);
     const thr = s.throttle = inp.throttle, brk = inp.brake;
     // steering: less lock at speed, plus roll steer so a leaned sled carves
     const lock = 0.58 / (1 + speed * 0.045);
@@ -79,7 +98,7 @@ export class Sled {
         P.copy(tip).addScaledVector(Y, comp); c.p.copy(P);
         normalAt(P.x, P.z, n, 0.9);
         vp.copy(s.w).cross(s._r.subVectors(P, s.pos)).add(s.vel);
-        let f = S.k * Math.min(comp, S.tr) + Math.max(0, comp - S.tr) * S.k * 7 - S.d * vp.dot(Y);
+        const vy = vp.dot(Y); let f = S.k * Math.min(comp, S.tr) + Math.max(0, comp - S.tr) * S.k * 5 - S.d * (vy > 0 ? 2.6 : 1.5) * vy;
         if (f < 0) f = 0; if (f > 26000) f = 26000;
         c.f = f; c.comp = comp;
         nOn++; nx += n.x; ny += n.y; nz += n.z;
@@ -90,10 +109,10 @@ export class Sled {
     const slip = s.slip = s.vt - vlong;
     // a slow sled sits deep with the track bellied in loose snow: the paddles dig instead of driving
     const sinkT = (s.c[2].sink + s.c[3].sink + s.c[4].sink + s.c[5].sink) / 4, deep = 1 - 0.6 * sm(0.22, 0.46, sinkT) * (1 - sm(1, 4.5, speed));
-    const grip = 1.18 * (1.02 - 0.2 * D) * deep / (1 + (s.dig / 0.22) * (s.dig / 0.22));
+    const grip = 1.18 * (1.02 - 0.2 * D) * deep * (surf === 3 ? 0.55 : hard ? 0.8 : 1) / (1 + (s.dig / 0.22) * (s.dig / 0.22));
     const sa = 0.4 + 0.1 * Math.abs(s.vt), th = Math.tanh(slip / sa);
     // shear grip under the track, plus the paddles throwing snow: that part grows with slip and is what a roost pushes against
-    const pad = 3.4 * deep * Math.min(1, loadT / 700) / (1 + (s.dig / 0.22) * (s.dig / 0.22));
+    const pad = 3.4 * deep * (surf === 3 ? 1 : hard ? 0.25 : 1) * Math.min(1, loadT / 700) / (1 + (s.dig / 0.22) * (s.dig / 0.22));
     let Fg = grip * loadT * th + pad * slip * Math.abs(slip); const kg = grip * loadT * (1 - th * th) / sa + 2 * pad * Math.abs(slip);
     const revWanted = brk > 0.5 && thr < 0.1 && vlong < 1.2 && s.vt < 0.6;
     s.reverse = revWanted;
@@ -141,12 +160,12 @@ export class Sled {
       fv.copy(n).multiplyScalar(f);
       const stat = Math.tanh(vlo / 0.6);
       if (S.kind === 0) {
-        fv.addScaledVector(tl, -0.82 * (1 + 1.3 * sk) * f * Math.tanh(6 * vla / (Math.abs(vlo) + 2)));
+        fv.addScaledVector(tl, -(hard ? 0.4 : 0.82) * (1 + 1.3 * sk) * f * Math.tanh(6 * vla / (Math.abs(vlo) + 2)));
         fv.addScaledVector(tf, -(0.045 * f + 950 * sk * sk + 600 * s.settle * D * D * (1 - sm(0.3, 1.2, speed))) * stat - 95 * sk * vlo);
       } else {
         // a track set on its edge into the hill bites harder: that is what holds a sidehill
         const edge = 1 + 0.5 * clamp(Math.abs(s.roll) * 2, 0, 1);
-        fv.addScaledVector(tl, -0.8 * (1 + 1.0 * sk) * edge * f * Math.tanh(5 * vla / (Math.abs(vlo) + 2)));
+        fv.addScaledVector(tl, -(hard ? 0.45 : 0.8) * (1 + 1.0 * sk) * edge * f * Math.tanh(5 * vla / (Math.abs(vlo) + 2)));
         fv.addScaledVector(tf, (loadT > 1 ? Fg * f / loadT : 0) - (420 * sk * sk + 420 * s.settle * D * D * (1 - sm(0.3, 1.2, speed))) * stat - 55 * sk * vlo);
       }
       s.addForce(fv, c.p);
@@ -162,7 +181,7 @@ export class Sled {
       const pen = h - P.y; if (pen <= 0) continue;
       normalAt(P.x, P.z, n, 1.2);
       vp.copy(s.w).cross(s._r.subVectors(P, s.pos)).add(s.vel);
-      const vn = vp.dot(n); let f = 42000 * Math.min(pen, 0.5) - 3600 * vn; if (f <= 0) continue; if (f > 30000) f = 30000;
+      const vn = vp.dot(n); let f = 26000 * Math.min(pen, 0.5) - (vn < 0 ? 5200 : 9000) * vn; if (f <= 0) continue; if (f > 24000) f = 24000;
       fv.copy(n).multiplyScalar(f);
       tf.copy(vp).addScaledVector(n, -vn); const vt2 = tf.length();
       if (vt2 > 0.01) fv.addScaledVector(tf, -Math.min(0.55 * f / vt2, 2600));
@@ -171,7 +190,7 @@ export class Sled {
     s.hull = hull;
     // loose powder the body pushes through
     const powDrag = sm(0.05, 0.5, s.nose) * D;
-    F.addScaledVector(s.vel, -(0.75 * speed + 160 * powDrag + (nOn ? 9 : 0)));
+    F.addScaledVector(s.vel, -(0.75 * speed + 160 * powDrag + (nOn ? 9 : 0) + (surf === 3 && lowY ? 150 : 0)));
 
     // ---- rider ----
     const grounded = nOn >= 2;
@@ -181,22 +200,37 @@ export class Sled {
     s.roll = Math.asin(clamp(X.dot(tn), -1, 1));
     const zf = tf.copy(Z).addScaledVector(tn, -Z.dot(tn)); const zl = zf.length();
     s.pitch = Math.atan2(Z.dot(tn), zl); // nose up positive (relative to the snow, or to level in the air)
-    const wx = s.w.dot(X), wy = s.w.dot(Y), wz = s.w.dot(Z), auth = grounded ? 1 : 0.85;
-    if (upright || !grounded) {
-      const rollT = clamp(3000 * (leanCmd * 0.66 * (grounded ? 1 : 0.5) - s.roll) - 520 * wz, -1400, 1400) * auth;
-      T.addScaledVector(Z, rollT);
-      let pitchT = inp.pitch * 680 * (grounded ? 1 : 0.75);
-      if (grounded) { if (s.pitch > 0.5) pitchT -= (s.pitch - 0.5) * 5200; pitchT -= 90 * -wx; }
-      else {
-        // in the air: throttle spins the track and lifts the nose, brake drops it; a gentle hand keeps the sled level with its path
-        pitchT += (thr - brk) * 240;
-        if (Math.abs(inp.pitch) < 0.2) pitchT += clamp(1100 * (0.07 - s.pitch) - 300 * -wx, -420, 420);
-        else pitchT -= 120 * -wx;
-        T.addScaledVector(Y, -inp.steer * 160 - 60 * wy);
+    const wx = s.w.dot(X), wy = s.w.dot(Y), wz = s.w.dot(Z);
+    const touching = nOn > 0 || hull > 50;
+    if (grounded) {
+      if (upright) {
+        T.addScaledVector(Z, clamp(3000 * (leanCmd * 0.66 - s.roll) - 520 * wz, -1400, 1400));
+        let pitchT = inp.pitch * 680; if (s.pitch > 0.5) pitchT -= (s.pitch - 0.5) * 5200; pitchT -= 90 * -wx;
+        T.addScaledVector(X, -pitchT);
       }
+      T.addScaledVector(s.w, -34);
+    } else {
+      // In the air the rider holds the sled square to the snow below: no roll, no yaw.
+      // Weight back or forward turns it deliberately about one axis only (a clean backflip or frontflip); let go and it levels out.
+      const pf = Math.atan2(Z.dot(tn), Y.dot(tn)), rf = Math.atan2(X.dot(tn), Math.abs(Y.dot(tn)) + 0.2);
+      T.addScaledVector(Z, clamp(4200 * (leanCmd * 0.12 - rf) - 700 * wz, -2600, 2600));
+      T.addScaledVector(Y, -420 * wy);
+      let pitchT;
+      if (Math.abs(inp.pitch) > 0.25) pitchT = clamp((inp.pitch * 6.2 - -wx) * 420, -1900, 1900);
+      else pitchT = clamp(2600 * (0.06 - pf) - 620 * -wx, -1900, 1900) + (thr - brk) * 60;
       T.addScaledVector(X, -pitchT);
     }
-    T.addScaledVector(s.w, grounded ? -34 : -6);
+    // touchdown: powder swallows the impact. No rebound, and the snow grabs the sled so it does not tumble on.
+    if (touching) {
+      if (s.air > 0.25) s.landT = 0;
+      if (s.landT < 0.6) {
+        const vn = s.vel.dot(tn); if (vn > 0.3) s.vel.addScaledVector(tn, -vn * Math.min(1, dt * 16));
+        T.addScaledVector(s.w, -170 * (1 - s.landT / 0.6));
+      }
+      // on its side or roof: it ploughs in and stops instead of rolling like a ball
+      if (!upright) { s.vel.multiplyScalar(1 - dt * 3.5); s.w.multiplyScalar(1 - dt * 6); }
+    }
+    s.landT += dt;
     // parked: snow stiction holds the sled on anything but a steep face
     if (grounded && thr < 0.03 && !revWanted && speed < 0.7 && tn.y > 0.8) s.vel.multiplyScalar(1 - dt * 9);
 
@@ -255,8 +289,9 @@ export class Sled {
       s.air = 0;
     }
     s.grounded = grounded;
+    if (grounded && upright && surf === 0 && speed > 3 && s.time - s.safeT > 1.5) { s.safeT = s.time; s.safe.copy(s.pos); s.safeYaw = Math.atan2(Z.x, Z.z); }
     // upside down or on its side and going nowhere: the rider rights it
-    if (Y.y < 0.35 && speed < 2.5) { s.flipT += dt; if (s.flipT > 1.3) { s.events.push({ type: 'flip' }); s.flipT = 0; } } else s.flipT = 0;
+    if (Y.y < 0.35 && speed < 5 && touching) { s.flipT += dt; if (s.flipT > 0.8) { s.events.push({ type: 'flip' }); s.flipT = 0; } } else s.flipT = 0;
     if (!(s.pos.y === s.pos.y) || s.pos.y < heightAt(s.pos.x, s.pos.z) - 3) s.events.push({ type: 'flip' });
   }
 }

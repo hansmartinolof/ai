@@ -1,4 +1,5 @@
 // Pure terrain function for the valley. No imports: used by both the page and the terrain workers.
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const CELL = 4, NX = 1024, NZ = 3072, WX = NX * CELL, WZ = NZ * CELL;
 
 // Lattice value noise on a fixed random table (period 256).
@@ -50,11 +51,30 @@ function ridged(x, y, oct) {
   }
   return s / n;
 }
-const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export const axisX = (z) => 2048 + 430 * Math.sin(z * 0.00105 + 0.6) + 170 * Math.sin(z * 0.0031 + 2.1);
-export const floorY = (z) => 430 + z * 0.012 + 22 * Math.sin(z * 0.002);
+// Lakes along the creek: [centre z, radius]. The water level is flat across each lake and falls gently between them.
+export const LAKES = [[3350, 170], [5700, 215], [8350, 150], [10350, 125]];
+export function levelZ(z) { let zz = z; for (const [c, r] of LAKES) zz -= clamp(z - (c - r), 0, 2 * r); return 424 + 0.0135 * zz; }
+export const floorY = (z) => levelZ(z) + 3;
+export const creekX = (z) => axisX(z) + 55 * Math.sin(z * 0.0061 + 1.3) + 22 * Math.sin(z * 0.0173);
+// Continuous water fields: out[0] > 0.5 is water surface (ice or open), out[1] > 0.5 is open water, 0.32..0.5 thin ice.
+export function waterField(x, z, out) {
+  const d = Math.abs(x - creekX(z));
+  if (d > 330 || z < 1250 || z > WZ - 700) { out[0] = 0; out[1] = 0; return out; }
+  const cw = 5 + 3 * vnoise(z / 37, 7.7), st = vnoise(z / 85 + 3.1, 1.9);
+  let W = 0.5 + (cw - d) / 6, O = Math.min(0.5 + (st - 0.56) * 3.2, 0.5 + (cw - 1.5 - d) / 4);
+  for (const [c, r] of LAKES) {
+    if (Math.abs(z - c) > r * 1.4) continue;
+    const dx = x - creekX(c), dz = z - c, rr = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
+    const R = r * (0.78 + 0.4 * vnoise(Math.cos(a) * 1.4 + c * 0.01, Math.sin(a) * 1.4 + 3));
+    W = Math.max(W, 0.5 + (R - rr) / 10);
+    O = Math.max(O, Math.min(0.5 + (vnoise(x / 60 + c, z / 60) - 0.7) * 3.5, 0.5 + (R - 14 - rr) / 8));
+  }
+  out[0] = clamp(W, 0, 1); out[1] = clamp(O, 0, 1); return out;
+}
+const _wf = [0, 0];
 export const WIND = [0.26, 0.966];
 
 // Height of the untouched snow surface in metres.
@@ -62,11 +82,13 @@ export function terrainHeight(x, z) {
   const d = x - axisX(z), ad = Math.abs(d), east = d > 0;
   const warp = gfbm(x / 800 + 3, z / 800 + 9, 2) - 0.5;
   const u = clamp(ad / 1900 + warp * 0.3, 0, 1.6);
-  const t = sm(0.13, 1.0, u);
-  let h = floorY(z) + (east ? 640 : 600) * Math.pow(t, east ? 1.4 : 1.25) + Math.max(0, u - 1) * 200;
+  // the sides climb straight out of the creek bed: little flat ground, long steep faces
+  const t = sm(0.0, 0.92, u);
+  let h = floorY(z) + (east ? 730 : 690) * Math.pow(t, east ? 1.22 : 1.12) + Math.max(0, u - 1) * 200;
   const mAmp = sm(0.36, 0.9, u);
   h += mAmp * (ridged(x / 900 + 5, z / 900 + 2, 4) - 0.3) * 360;
-  h += (gfbm(x / 380 + 11, z / 380 + 5, 3) - 0.5) * (34 + 170 * sm(0.12, 0.6, u));
+  h += (gfbm(x / 380 + 11, z / 380 + 5, 3) - 0.5) * (70 + 190 * sm(0.06, 0.5, u));
+  h += (gfbm(x / 170 + 51, z / 170 + 23, 2) - 0.5) * 34 * sm(0.03, 0.25, u);
   h += (gfbm(x / 85 + 31, z / 85 + 17, 2) - 0.5) * 11 * (1 - 0.5 * mAmp);
   // broad side bowls
   const gv = Math.abs(Math.sin(z * 0.0036 + 4 * (gfbm(x / 900 + 70, z / 900 + 20, 2) - 0.5)));
@@ -85,15 +107,27 @@ export function terrainHeight(x, z) {
   // headwalls close the valley at both ends
   // a headwall closes the lower end; the upper end is a low pass, so the evening sun reaches down the valley
   h += 560 * Math.pow(sm(1100, 100, z), 1.3) + 120 * Math.pow(sm(WZ - 1000, WZ - 150, z), 1.3);
+  // creek bed and lake basins: level water, low banks, the natural ground blended in over a short distance
+  const dcr = Math.abs(x - creekX(z));
+  if (dcr < 330 && z > 1150) {
+    const L = levelZ(z), wf = waterField(x, z, _wf), W = wf[0], O = wf[1];
+    let k = sm(75, 8, dcr), bank = sm(5, 22, dcr) * 2.4;
+    for (const [c, r] of LAKES) { if (Math.abs(z - c) > r * 1.9) continue; const rr = Math.hypot(x - creekX(c), z - c); const kl = sm(r * 1.75, r * 1.05, rr); if (kl > k) { k = kl; bank = sm(r * 0.9, r * 1.5, rr) * 3; } }
+    k *= sm(1150, 1400, z) * sm(WZ - 600, WZ - 800, z);
+    h = h + (L + bank - h) * k;
+    if (W > 0.5) h = h + (L - 0.3 * sm(0.45, 0.6, O) - h) * sm(0.5, 0.62, W) * sm(1250, 1400, z);
+  }
   return h;
 }
 
 // How deep and soft the powder is here, 0.3 (wind packed) to 1 (bottomless).
 export function powderAt(x, z) {
-  return clamp(0.08 + 1.15 * fbm(x / 310 + 61, z / 310 + 7, 2), 0.3, 1);
+  return clamp(0.2 + 1.15 * fbm(x / 310 + 61, z / 310 + 7, 2), 0.42, 1);
 }
 // Tree cover 0..1 before altitude and slope limits.
 export function forestAt(x, z) {
   const ad = Math.abs(x - axisX(z));
-  return sm(0.44, 0.6, fbm(x / 250 + 13, z / 250 + 77, 3)) * sm(60, 330, ad);
+  const dc = Math.abs(x - creekX(z)); let k = sm(14, 40, dc);
+  for (const [c, r] of LAKES) if (Math.abs(z - c) < r * 1.6) k *= sm(r * 1.2, r * 1.45, Math.hypot(x - creekX(c), z - c));
+  return sm(0.4, 0.58, fbm(x / 250 + 13, z / 250 + 77, 3)) * k * (0.35 + 0.65 * sm(30, 260, ad));
 }

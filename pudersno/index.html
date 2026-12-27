@@ -95,7 +95,7 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
   <div id="info" class="sh"><div id="phase"></div><div id="alt"></div></div>
   <div id="toast" class="sh" role="status" aria-live="polite"></div>
   <div id="gauge" class="sh"><div id="speed">0</div><small>km/h</small><div id="rpmWrap"><div id="rpm"></div></div></div>
-  <div id="help" role="dialog" aria-label="Hjälp"><h2>Så kör du</h2><div id="helpKeys"></div><p>Håll farten uppe så flyter skotern. Stannar du i djup snö gräver mattan ner sig: gunga då vänster–höger eller backa.</p></div>
+  <div id="help" role="dialog" aria-label="Hjälp"><h2>Så kör du</h2><div id="helpKeys"></div><p>Håll farten uppe så flyter skotern. Stannar du i djup snö gräver mattan ner sig: gunga då vänster–höger eller backa. Blank is bär. Mörkt vatten och sprucken is nära det bär bara om du håller över 40 km/h, annars sjunker du.</p></div>
   <div id="touch">
     <div class="zone" data-k="brake"><i>BROMS · BACK</i></div>
     <div class="zone" data-k="gas"><i>GAS</i></div>
@@ -112,14 +112,14 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
 
 <div id="menu" class="layer">
   <h1 class="title sh">PUDERSNÖ</h1>
-  <p class="lead sh">Orörd lössnö, låg sol och en tvåtaktare. Håll farten uppe så flyter skotern. Släpper du gasen i det djupa sitter du fast.</p>
+  <p class="lead sh">Orörd lössnö, låg sol och en tvåtaktare. Håll farten uppe så flyter skotern. Is bär, tunn is och öppet vatten bär bara i full fart.</p>
   <div class="row">
     <button id="play" class="go">KÖR</button><button id="resume" class="go">FORTSÄTT</button>
     <label>Grafik<select id="quality"><option value="auto">Auto</option><option value="low">Låg</option><option value="med">Medel</option><option value="high">Hög</option></select></label>
   </div>
   <div id="keys">
     <span class="kb"><b>W / ↑</b>gas</span><span class="kb"><b>S / ↓</b>broms, back</span><span class="kb"><b>A D / ← →</b>styr</span><span class="kb"><b>Q E</b>luta hårt, gunga loss</span>
-    <span class="kb"><b>Mellanslag</b>tryck ifrån (hopp)</span><span class="kb"><b>Shift</b>vikt bak, nos upp</span><span class="kb"><b>X</b>vikt fram, nos ner</span><span class="kb"><b>C</b>kamera</span><span class="kb"><b>T</b>spola tiden</span><span class="kb"><b>R</b>ställ upp</span><span class="kb"><b>H</b>hjälp</span>
+    <span class="kb"><b>Mellanslag</b>tryck ifrån (hopp)</span><span class="kb"><b>Shift</b>vikt bak, nos upp</span><span class="kb"><b>X</b>vikt fram, nos ner</span><span class="kb"><b>C</b>kamera (nära, låg, bred, förare, sida, scenic)</span><span class="kb"><b>T</b>spola tiden</span><span class="kb"><b>R</b>ställ upp</span><span class="kb"><b>H</b>hjälp</span>
     <span class="tc"><b>Höger tumme</b>gas</span><span class="tc"><b>Vänster tumme</b>broms, back</span><span class="tc"><b>Luta telefonen</b>styr, luta långt för att carva</span><span class="tc"><b>Båda tummarna</b>vikt bak</span><span class="tc"><b>Snabbt tryck vänster under gas</b>tryck ifrån (hopp)</span>
   </div>
 </div>

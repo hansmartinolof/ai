@@ -101,6 +101,13 @@ export class Audio {
     set(this.wind.fl.frequency, 250 + s.speed * 28); set(this.wind.g.gain, Math.min(0.5, s.speed * s.speed * 0.0004) + 0.015, 0.1);
     set(this.snow.g.gain, Math.min(0.22, (Math.abs(s.slip) * 0.008 + s.speed * 0.0025) * (s.ground ? 1 : 0)), 0.05);
   }
+  // Ice cracking under the sled, or a splash when wet is true.
+  crack(wet) {
+    if (!this.ready) return; const ctx = this.ctx, t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = this.nb;
+    const f = ctx.createBiquadFilter(); f.type = wet ? 'bandpass' : 'highpass'; f.frequency.value = wet ? 900 : 2600; f.Q.value = wet ? 0.6 : 2;
+    const g = ctx.createGain(), len = wet ? 1.1 : 0.16; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(wet ? 0.7 : 0.5, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(f); f.connect(g); g.connect(this.master); g.connect(this.thudSend); s.start(t, Math.random() * 2); s.stop(t + len + 0.05);
+  }
   // Muffled thump: landings, trees, the sled dropping back on its skis.
   thud(strength) {
     if (!this.ready) return; const ctx = this.ctx, t = ctx.currentTime, k = Math.min(1, strength);

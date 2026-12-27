@@ -22,10 +22,12 @@ varying vec3 vW, vN, vC;
 void main(){
   vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(cameraPosition - vW), L = uSunDir;
-  float fol = vC.g, nz = texture(uDetail, vW.xz * 0.13 + vW.y * 0.09).b;
+  float fol = vC.g * step(vC.r, 0.9), nz = texture(uDetail, vW.xz * 0.13 + vW.y * 0.09).b;
   // heavy snow pillows on the boughs, dark needles showing between them
   float sn = smoothstep(0.52, 0.6, N.y * 0.75 + (nz - 0.5) * 1.5 + 0.1 + vC.b * 0.1) * fol * step(0., float(gl_FrontFacing) - 0.5);
-  vec3 alb = mix(mix(vec3(0.05, 0.035, 0.025), mix(vec3(0.010, 0.026, 0.017), vec3(0.028, 0.06, 0.03), vC.b * nz * 1.6), fol), vec3(0.93, 0.95, 0.98), sn);
+  float clump = step(0.3, vC.r) * step(vC.r, 0.7); sn = max(sn, clump);
+  if (clump > 0.5) N = normalize(N + (texture(uDetail, vW.xz * 0.9 + vW.y * 0.7).rgb - 0.5) * 0.5);
+  vec3 alb = mix(mix(vec3(0.05, 0.035, 0.025), mix(vec3(0.010, 0.026, 0.017), vec3(0.028, 0.06, 0.03), vC.b * nz * 1.6), fol * (1. - clump) + clump), vec3(0.93, 0.95, 0.98), sn);
   float ndl = dot(N, L), wrap = clamp((ndl + 0.3) / 1.3, 0., 1.);
   float mtn = mtnShadow(vW), sh = mtn; if (sh > 0.003) sh *= sunShadow(vW, N);
   float ao = screenAO() * mix(0.45, 1., vC.b);
@@ -43,20 +45,45 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * m * vec4(position, 1.);
 }`;
 
-function spruce(hi) {
-  const parts = [], tiers = hi ? 7 : 2, seg = hi ? 9 : 5;
-  if (hi) parts.push({ g: new THREE.CylinderGeometry(0.008, 0.02, 0.5, 5, 1, true), m: 0, mat: mat4(0, 0.25, 0), color: new THREE.Color(1, 0, 0.3) });
-  for (let i = 0; i < tiers; i++) {
-    const f = i / tiers, th = (hi ? 0.3 : 0.62) * (1 - 0.45 * f), r = 0.2 * Math.pow(1 - f, 0.85) + 0.025, yb = 0.035 + 0.9 * f * (hi ? 1 : 0.62);
-    const g = new THREE.ConeGeometry(r, th, seg, 2, true), P = g.attributes.position;
-    for (let k = 0; k < P.count; k++) {
-      const y = P.getY(k); if (y > th * 0.49) continue;
-      const a = Math.atan2(P.getZ(k), P.getX(k)), j = 0.8 + 0.4 * hash(Math.round(a * 20) + i * 131 + (y < 0 ? 0 : 57));
-      P.setX(k, P.getX(k) * j); P.setZ(k, P.getZ(k) * j); P.setY(k, y - (y < 0 ? 0.25 * th * (j - 0.8) : 0));
+// A snow-laden northern spruce, one unit tall: narrow, with drooping boughs in whorls and a heavy clump of snow
+// lying on each bough. Vertex colour: r = trunk, r 0.5 = snow clump, g = foliage, b = height (lighter, less occluded).
+function spruce(hi, detail = 2) {
+  const parts = [], Yax = new THREE.Vector3(0, 1, 0), Zax = new THREE.Vector3(0, 0, 1);
+  const M = (y, yaw, tilt = 0, sx = 1, sy = 1, sz = 1, d = 0, dy = 0) => new THREE.Matrix4().makeRotationAxis(Yax, yaw).multiply(new THREE.Matrix4().makeTranslation(d, y + dy, 0)).multiply(new THREE.Matrix4().makeRotationAxis(Zax, tilt)).multiply(new THREE.Matrix4().makeScale(sx, sy, sz));
+  if (!hi) {
+    for (let i = 0; i < 3; i++) {
+      const f = i / 3, th = 0.5 * (1 - 0.3 * f), r = 0.17 * Math.pow(1 - f, 0.8) + 0.03, g = new THREE.ConeGeometry(r, th, 6, 1, true), P = g.attributes.position;
+      for (let k = 0; k < P.count; k++) if (P.getY(k) < 0) { const j = 0.75 + 0.5 * hash(k * 17 + i * 31); P.setX(k, P.getX(k) * j); P.setZ(k, P.getZ(k) * j); }
+      g.computeVertexNormals();
+      parts.push({ g, m: 0, mat: M(0.03 + 0.3 * f + th / 2, i * 2.1), color: new THREE.Color(0, 1, 0.3 + 0.7 * f) });
     }
-    g.computeVertexNormals();
-    parts.push({ g, m: 0, mat: mat4(0, yb + th / 2, 0, 0, i * 2.4, 0), color: new THREE.Color(0, 1, 0.25 + 0.75 * f) });
+    return mergeGeoms(parts, true);
   }
+  parts.push({ g: new THREE.CylinderGeometry(0.004, 0.016, 1, 5, 1, true), m: 0, mat: M(0.5, 0), color: new THREE.Color(1, 0, 0.3) });
+  // dark core so the tree is not see-through between the boughs
+  parts.push({ g: new THREE.ConeGeometry(0.075, 0.93, 7, 1, true), m: 0, mat: M(0.53, 0), color: new THREE.Color(0, 1, 0.12) });
+  const W = detail > 1 ? 11 : 7, SW = detail > 1 ? 8 : 5, SH = detail > 1 ? 4 : 3;
+  for (let i = 0; i < W; i++) {
+    const f = i / (W - 1), y = 0.07 + 0.86 * Math.pow(f, 0.92), nb = (f > 0.75 ? 4 : 5) - (detail > 1 ? 0 : 1), R = 0.19 * Math.pow(1 - f, 0.75) + 0.022;
+    for (let b = 0; b < nb; b++) {
+      const h1 = hash(i * 53 + b * 17 + 3), h2 = hash(i * 29 + b * 71 + 11), yaw = (b + 0.5 * (i % 2) + 0.35 * (h1 - 0.5)) / nb * 6.283, L = R * (0.72 + 0.5 * h2), droop = 0.55 + 0.45 * (1 - f) + 0.25 * (h1 - 0.5);
+      // bough: a drooping fan, widest two thirds out
+      const g = new THREE.BufferGeometry(), yy = (d) => -droop * d + 0.35 * droop * d * d / L, w = L * 0.36;
+      const pts = [[0, 0.01, 0], [0.4 * L, yy(0.4 * L), -w * 0.8], [0.4 * L, yy(0.4 * L) + 0.012, 0], [0.4 * L, yy(0.4 * L), w * 0.8], [0.8 * L, yy(0.8 * L), -w], [0.8 * L, yy(0.8 * L) + 0.012, 0], [0.8 * L, yy(0.8 * L), w], [L, yy(L) - 0.004, 0]];
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3)); g.setIndex([0, 2, 1, 0, 3, 2, 1, 2, 5, 1, 5, 4, 2, 3, 6, 2, 6, 5, 4, 5, 7, 5, 6, 7]); g.computeVertexNormals();
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(16), 2));
+      parts.push({ g, m: 0, mat: M(y, yaw), color: new THREE.Color(0, 1, 0.2 + 0.8 * f) });
+      // the snow lying on it: a lumpy pillow, thickest in the middle
+      const sg = new THREE.SphereGeometry(1, SW, SH), P = sg.attributes.position;
+      for (let k = 0; k < P.count; k++) { const j = 0.8 + 0.4 * hash(Math.round(P.getX(k) * 7) * 13 + Math.round(P.getY(k) * 5) * 7 + Math.round(P.getZ(k) * 7) * 3 + i * 5 + b); P.setXYZ(k, P.getX(k) * j, Math.max(P.getY(k), -0.35) * j, P.getZ(k) * j); }
+      sg.computeVertexNormals();
+      const big = (0.85 + 0.5 * h2) * (detail > 1 ? 1 : 1.25), dm = 0.58 * L;
+      parts.push({ g: sg, m: 0, mat: M(y, yaw, -Math.atan(droop * 0.55), L * 0.46 * big, (L * 0.2 + 0.012) * big, w * 1.05 * big, dm, yy(dm) + L * 0.1), color: new THREE.Color(0.5, 1, 0.5 + 0.5 * f) });
+    }
+  }
+  // snow cap on the leader
+  const cap = new THREE.SphereGeometry(1, 6, 4);
+  parts.push({ g: cap, m: 0, mat: M(0.965, 0, 0, 0.03, 0.05, 0.03), color: new THREE.Color(0.5, 1, 1) });
   return mergeGeoms(parts, true);
 }
 
@@ -92,29 +119,29 @@ export class Trees {
     const blur = new Uint8Array(fw * fh);
     for (let j = 1; j < fh - 1; j++) for (let i = 1; i < fw - 1; i++) { const o = j * fw + i; blur[o] = Math.min(255, 255 * (fd[o] * 0.4 + (fd[o - 1] + fd[o + 1] + fd[o - fw] + fd[o + fw]) * 0.15)); }
     this.forestTex = new THREE.DataTexture(blur, fw, fh, THREE.RedFormat); this.forestTex.minFilter = this.forestTex.magFilter = THREE.LinearFilter; this.forestTex.needsUpdate = true;
-    const gHi = spruce(true), gLo = spruce(false);
+    const gHi = spruce(true, Q.treeDetail), gMid = Q.treeDetail > 1 ? spruce(true, 1) : gHi, gLo = spruce(false);
     const mat = this.material = new THREE.ShaderMaterial({ vertexShader: TREE_VERT, fragmentShader: TREE_FRAG, uniforms: { ...LIT_UNIFORMS(), uDetail: { value: detailTex } }, vertexColors: true, side: THREE.DoubleSide, defines: { SH_TAPS: Q.shTaps } });
     this.cells = [];
     for (const [ck, ids] of cells) {
-      const hi = new THREE.InstancedMesh(gHi, mat, ids.length), lo = new THREE.InstancedMesh(gLo, mat, ids.length);
+      const hi = new THREE.InstancedMesh(gHi, mat, ids.length), lo = new THREE.InstancedMesh(gLo, mat, ids.length), mid = new THREE.InstancedMesh(gMid, mat, ids.length);
       ids.forEach((id, k) => {
         const h = this.h[id], w = h * (0.55 + 0.3 * hash(id * 13 + 5));
         q.setFromAxisAngle(Y, hash(id * 7 + 1) * 6.283); p.set(this.x[id], this.y[id], this.z[id]); s.set(w, h, w);
         hi.setMatrixAt(k, M.compose(p, q, s));
       });
-      lo.instanceMatrix = hi.instanceMatrix; hi.instanceMatrix.needsUpdate = true;
-      hi.computeBoundingSphere(); lo.boundingSphere = hi.boundingSphere; lo.boundingBox = hi.boundingBox;
-      hi.layers.enable(1); lo.layers.enable(1); hi.visible = lo.visible = false;
-      hi.matrixAutoUpdate = lo.matrixAutoUpdate = false;
-      this.group.add(hi, lo);
-      this.cells.push({ hi, lo, x: ((ck % cx) + 0.5) * CS, z: (Math.floor(ck / cx) + 0.5) * CS });
+      lo.instanceMatrix = mid.instanceMatrix = hi.instanceMatrix; hi.instanceMatrix.needsUpdate = true;
+      hi.computeBoundingSphere(); lo.boundingSphere = mid.boundingSphere = hi.boundingSphere; lo.boundingBox = mid.boundingBox = hi.boundingBox;
+      hi.layers.enable(1); lo.layers.enable(1); mid.layers.enable(1); hi.visible = lo.visible = mid.visible = false;
+      hi.matrixAutoUpdate = lo.matrixAutoUpdate = mid.matrixAutoUpdate = false;
+      this.group.add(hi, lo, mid);
+      this.cells.push({ hi, lo, mid, x: ((ck % cx) + 0.5) * CS, z: (Math.floor(ck / cx) + 0.5) * CS });
     }
-    this.hiDist = Q.treeHi; this.far = Q.treeFar;
+    this.hiDist = Q.treeHi; this.midDist = Q.treeMid; this.far = Q.treeFar;
   }
   updateLOD(camX, camZ) {
     for (const c of this.cells) {
       const d = Math.hypot(c.x - camX, c.z - camZ) - 180;
-      c.hi.visible = d < this.hiDist; c.lo.visible = !c.hi.visible && d < this.far;
+      c.hi.visible = d < this.hiDist; c.mid.visible = !c.hi.visible && d < this.midDist; c.lo.visible = !c.hi.visible && !c.mid.visible && d < this.far;
     }
   }
   // Calls fn(index, dx, dz, dist) for trees within r of (x, z).

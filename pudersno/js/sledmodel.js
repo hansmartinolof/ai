@@ -3,7 +3,7 @@
 // posed every frame with two-bone IK from the physics state.
 import * as THREE from './three.module.min.js';
 import { LIT_UNIFORMS, GLSL_COMMON, GLSL_SHADOW } from './gfx.js';
-import { mergeGeoms, mat4, clamp, lerp, damp } from './util.js';
+import { mergeGeoms, mat4, clamp, lerp, damp, sm } from './util.js';
 import { SUSP } from './physics.js';
 
 const STD_VERT = /* glsl */`
@@ -275,8 +275,8 @@ export class SledModel {
     const handG = () => { const g = sculpt([[-0.05, 0.026, 0.032, 0], [-0.03, 0.037, 0.043, 0], [0.03, 0.039, 0.045, 0], [0.05, 0.028, 0.034, 0]], { p: 2.5, ring: 14, color: (t, a) => (Math.sin(a) > 0.3 ? A : C(0x08080a)) }); g.rotateY(Math.PI / 2);
       const cuff = sculpt([[-0.1, 0.05, 0.045, 0.01], [-0.02, 0.04, 0.035, 0.005]], { p: 2.3, ring: 12, sub: 2, color: C(0x08080a) }); return rp([part(g), part(cuff)], fabric); };
     this.handL = handG(); this.handR = handG();
-    this.povHide = [this.head, this.torso, this.pack, this.hipsM, this.limb.thighL, this.limb.thighR, this.limb.uarmL, this.limb.uarmR, this.joint.kneeL, this.joint.kneeR, this.joint.shL, this.joint.shR];
-    this.hip = new THREE.Vector3(0, 0.5, -0.5); this.crouch = 0; this.crouchV = 0; this.leanS = 0; this.pitchS = 0; this.look = 0;
+    this.povHide = [this.head, this.torso, this.pack, this.hipsM, this.limb.thighL, this.limb.thighR, this.limb.uarmL, this.limb.uarmR, this.joint.kneeL, this.joint.kneeR, this.joint.shL, this.joint.shR, this.joint.elbowL, this.joint.elbowR];
+    this.hip = new THREE.Vector3(0, 0.5, -0.5); this.crouch = 0; this.crouchV = 0; this.stand = 0; this.leanS = 0; this.pitchS = 0; this.look = 0;
     this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._c = new THREE.Vector3(); this._d = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._up = new THREE.Vector3(0, 1, 0);
     this.headlight = new THREE.Vector3(0, 0.28, 0.9);
   }
@@ -302,14 +302,14 @@ export class SledModel {
     const s = sled, FWD = P3(0, 0, 1);
     for (let i = 0; i < 2; i++) {
       const S = SUSP[i], c = s.c[i], g = this.skis[i], y = S.a.y - (S.L - clamp(c.comp, 0, S.tr)), sx = S.a.x, sg = Math.sign(sx);
-      g.position.set(sx, y, S.a.z); g.rotation.set(clamp(-s.pitch * 0.6, -0.4, 0.4) * (c.on ? 1 : 0.2), -s.steerAngle, 0, 'YXZ');
+      g.position.set(sx, y, S.a.z); g.rotation.set(clamp(-s.pitch * 0.6, -0.4, 0.4) * (c.on ? 1 : 0.2), -(s.steerVis ?? s.steerAngle), 0, 'YXZ');
       const A = this.arms[i], lo = P3(sx - sg * 0.035, y + 0.09, S.a.z), up = P3(sx - sg * 0.05, y + 0.25, S.a.z - 0.02);
       this.span(A[0], P3(sg * 0.2, -0.2, 1.14), lo, 0.016); this.span(A[1], P3(sg * 0.2, -0.2, 0.8), lo, 0.016);
       this.span(A[2], P3(sg * 0.22, -0.04, 1.07), up, 0.014); this.span(A[3], P3(sg * 0.22, -0.04, 0.84), up, 0.014);
       const st = P3(sg * 0.24, 0.18, 0.95), sb = P3(sx - sg * 0.1, y + 0.1, S.a.z);
       this.span(A[4], st, sb, 0.014); this.span(A[5], st.clone().lerp(sb, 0.08), st.clone().lerp(sb, 0.7), 0.03);
     }
-    this.barYaw.rotation.y = -s.steerAngle * 1.3;
+    this.barYaw.rotation.y = -(s.steerVis ?? s.steerAngle) * 1.3;
     const tc = (s.c[2].comp + s.c[3].comp + s.c[4].comp + s.c[5].comp) / 4;
     this.trackG.position.y = clamp(tc, 0, 0.28) - 0.09;
     const P = this.path, M = this._m;
@@ -324,9 +324,12 @@ export class SledModel {
     const targetCrouch = clamp((g - 1) * 0.16, -0.06, 0.3) + (s.air > 0.15 ? -0.04 : 0);
     this.crouchV += ((targetCrouch - this.crouch) * 90 - this.crouchV * 13) * dt; this.crouch += this.crouchV * dt;
     this.leanS = damp(this.leanS, s.lean, 9, dt); this.pitchS = damp(this.pitchS, inp.pitch, 8, dt); this.look = damp(this.look, inp.steer, 5, dt);
-    const ln = this.leanS, pb = this.pitchS, cr = clamp(this.crouch, -0.08, 0.3);
-    const hip = this.hip.set(-ln * 0.3, 0.6 - cr - Math.abs(ln) * 0.05 - Math.max(pb, 0) * 0.16, -0.36 - pb * 0.32 + Math.max(-pb, 0) * 0.08);
-    const sh = P3(-ln * 0.42, hip.y + 0.47 - cr * 0.35 - Math.abs(pb) * 0.03, hip.z + 0.22 - pb * 0.1 + cr * 0.25);
+    // Standing is the riding position in powder: knees soft, hips back over the seat, chest over the bars.
+    // The rider sits only when parked, and hangs off the inside of the turn with the hips well outside the sled.
+    this.stand = damp(this.stand, sm(1.2, 4.5, s.speed) * (s.air > 0.3 ? 0.85 : 1), 3.5, dt);
+    const ln = this.leanS, pb = this.pitchS, cr = clamp(this.crouch, -0.08, 0.3), st = this.stand, off = Math.abs(ln);
+    const hip = this.hip.set(-ln * lerp(0.3, 0.42, st), lerp(0.6, 0.9, st) - cr * lerp(1, 1.5, st) - off * lerp(0.05, 0.13, st) - Math.max(pb, 0) * 0.16, lerp(-0.36, -0.33, st) - pb * 0.32 + Math.max(-pb, 0) * 0.08);
+    const sh = P3(-ln * lerp(0.42, 0.5, st), hip.y + lerp(0.47, 0.4, st) - cr * 0.3 - Math.abs(pb) * 0.03, hip.z + lerp(0.22, 0.34, st) - pb * 0.1 + cr * 0.2);
     const td = P3(0, 0, 0).subVectors(sh, hip), tl = td.length(); td.multiplyScalar(1 / tl);
     const fwd = P3(0, 0, 1).addScaledVector(td, -td.z).normalize(), rgt = P3(0, 0, 0).crossVectors(td, fwd);
     M.makeBasis(rgt, td, fwd); this.torso.quaternion.setFromRotationMatrix(M); this.torso.position.copy(hip).addScaledVector(td, -0.02); this.torso.scale.set(1, tl + 0.02, 1);
@@ -345,7 +348,7 @@ export class SledModel {
       // glove wraps the grip: its length runs along the forearm
       const hd = this[L[2]]; hd.position.copy(hands[i]); hd.quaternion.copy(this.bar.quaternion).multiply(this.barYaw.quaternion);
       const J = this.joint; J[i ? 'elbowR' : 'elbowL'].position.copy(elbow); J[i ? 'shR' : 'shL'].position.copy(shoulder);
-      const hipJ = hip.clone().add(this._c.set(sd * 0.1, -0.05, 0)), ankle = P3(sd * 0.3, 0.13, -0.38 - pb * 0.12), knee = new THREE.Vector3();
+      const hipJ = hip.clone().add(this._c.set(sd * 0.1, -0.05, 0)), ankle = P3(sd * 0.3, 0.13, -0.38 - pb * 0.12 + this.stand * (0.1 - 0.16 * clamp(-ln * sd, -1, 1))), knee = new THREE.Vector3();
       this.bend(hipJ, ankle, 0.45, 0.45, P3(sd * 0.35, 0.1, 1), knee);
       J[i ? 'kneeR' : 'kneeL'].position.copy(knee); this.limbTo(this.limb[L[3]], hipJ, knee, FWD); this.limbTo(this.limb[L[4]], knee, ankle, FWD);
       this[L[5]].position.set(ankle.x, -0.19, ankle.z + 0.03);

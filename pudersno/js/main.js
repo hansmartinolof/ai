@@ -21,9 +21,9 @@ document.body.classList.toggle('touch', touch);
 // ---------------------------------------------------------------- settings
 const store = { get(k, d) { try { const v = localStorage.getItem('pudersno.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('pudersno.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
 const TIERS = {
-  low: { tier: 0, scale: 0.7, clipN: 96, shRes: 1024, shTaps: 6, shFar: 200, shEvery: [1, 2, 4], ao: false, fxaa: false, skyW: 256, particles: 1800, partScale: 0.5, flakes: 1200, trackRes: 1024, treeSpacing: 13, treeHi: 150, treeFar: 1300 },
-  med: { tier: 1, scale: 0.8, clipN: 96, shRes: 1024, shTaps: 8, shFar: 260, shEvery: [1, 2, 3], ao: true, fxaa: true, skyW: 256, particles: 3200, partScale: 0.75, flakes: 2200, trackRes: 1024, treeSpacing: 12, treeHi: 210, treeFar: 1900 },
-  high: { tier: 2, scale: 1, clipN: 128, shRes: 2048, shTaps: 16, shFar: 340, shEvery: [1, 1, 2], ao: true, fxaa: true, skyW: 512, particles: 6000, partScale: 1, flakes: 4000, trackRes: 2048, treeSpacing: 11, treeHi: 300, treeFar: 2600 },
+  low: { tier: 0, scale: 0.7, clipN: 96, shRes: 1024, shTaps: 6, shFar: 200, shEvery: [1, 2, 4], ao: false, fxaa: false, skyW: 256, particles: 1800, partScale: 0.5, flakes: 1200, trackRes: 1024, treeSpacing: 12, treeHi: -70, treeMid: -70, treeDetail: 1, treeFar: 1300 },
+  med: { tier: 1, scale: 0.8, clipN: 96, shRes: 1024, shTaps: 8, shFar: 260, shEvery: [1, 2, 3], ao: true, fxaa: true, skyW: 256, particles: 3200, partScale: 0.75, flakes: 2200, trackRes: 1024, treeSpacing: 10.5, treeHi: 0, treeMid: 0, treeDetail: 1, treeFar: 1900 },
+  high: { tier: 2, scale: 1, clipN: 128, shRes: 2048, shTaps: 16, shFar: 340, shEvery: [1, 1, 2], ao: true, fxaa: true, skyW: 512, particles: 6000, partScale: 1, flakes: 4000, trackRes: 2048, treeSpacing: 9.5, treeHi: -50, treeMid: 130, treeDetail: 2, treeFar: 2600 },
 };
 const qName = params.get('q') || store.get('q', 'auto'), qPick = TIERS[qName] ? qName : (touch ? 'med' : 'high');
 const Q = { ...TIERS[qPick], name: qPick, dpr: Math.min(window.devicePixelRatio || 1, touch ? 2 : 1.5), dyn: 1 };
@@ -309,8 +309,8 @@ function updateCamera(dt) {
   if (C.pov) {
     // on the bars, just behind the rider's helmet
     // the rider's eyes: bars, hood and ski tips in the lower part of the frame, the line ahead above them
-    tmp.copy(rPos).addScaledVector(sled.Y, 1.5 - model.crouch * 0.6).addScaledVector(Z, -0.62).addScaledVector(sled.X, -model.leanS * 0.22); camPos.copy(tmp); kp = ky = 1;
-    look.copy(rPos).addScaledVector(Z, 5.5).addScaledVector(sled.Y, -0.15).addScaledVector(sideV, -inp.steer * 1.2); roll = -sled.roll * 0.55; fov = 76 + 8 * sm(6, 32, sp);
+    tmp.copy(rPos).addScaledVector(sled.Y, 1.42 + 0.2 * model.stand - model.crouch * 0.6).addScaledVector(Z, -0.52 + 0.06 * model.stand).addScaledVector(sled.X, -model.leanS * (0.22 + 0.2 * model.stand)); camPos.copy(tmp); kp = ky = 1;
+    look.copy(rPos).addScaledVector(Z, 4.2).addScaledVector(sled.Y, -0.4).addScaledVector(sideV, -inp.steer * 1.2); roll = -sled.roll * 0.55; fov = 76 + 8 * sm(6, 32, sp);
   } else if (C.scenic) {
     scenic.t += dt;
     const far = camPos.distanceTo(rPos);
@@ -334,6 +334,8 @@ function updateCamera(dt) {
   }
   if (cut || camPos.distanceTo(tmp) > 60) camPos.copy(tmp);
   else { camPos.x += (tmp.x - camPos.x) * kp; camPos.z += (tmp.z - camPos.z) * kp; camPos.y += (tmp.y - camPos.y) * ky; }
+  // keep the chase camera out of the trees
+  if (!C.pov) trees.near(camPos.x, camPos.z, 2.4, (id, dx, dz, d) => { if (camPos.y < trees.y[id] + trees.h[id]) { const k = (2.4 - d) / Math.max(d, 0.05); camPos.x += dx * k; camPos.z += dz * k; } });
   const minY = heightAt(camPos.x, camPos.z) + (C.pov ? 0.2 : 0.55); if (camPos.y < minY) camPos.y = minY;
   povNow = !!C.pov; const nr = povNow ? 0.08 : 0.35; if (camera.near !== nr) { camera.near = nr; camera.updateProjectionMatrix(); }
   shake = Math.max(0, shake - dt * 1.8);

@@ -101,8 +101,9 @@ void main(){
   c = aces(c);
   // grade: warm highlights against cool shadows, lifted blacks, a little extra colour, soft vignette
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c *= mix(vec3(0.95, 1.0, 1.085), vec3(1.05, 1.0, 0.94), smoothstep(0.08, 0.75, l));
-  c = mix(vec3(l), c, 1.1 + 0.1 * uNight);
+  c *= mix(vec3(0.975, 1.0, 1.045), vec3(1.03, 1.0, 0.965), smoothstep(0.08, 0.75, l));
+  // real winter light is nearly white: hold the colour back by day, keep it for dusk and night
+  c = mix(vec3(l), c, 0.8 + 0.3 * uNight);
   c = c * 0.972 + vec3(0.012, 0.015, 0.022);
   vec2 q = vUv - 0.5; c *= 1. - uVig * smoothstep(0.25, 0.95, dot(q, q) * 2.);
   c = pow(max(c, 0.), vec3(1. / 2.2));

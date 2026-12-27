@@ -3,7 +3,7 @@
 import * as THREE from './three.module.min.js';
 import { heightAt, normalAt, surfaceAt } from './terrain.js';
 import { powderAt, levelZ, WX, WZ } from './heightfn.js';
-import { clamp, sm } from './util.js';
+import { clamp, sm, lerp } from './util.js';
 
 export const DT = 1 / 120;
 const MASS = 340, IX = 210, IY = 230, IZ = 62, G = 9.81;
@@ -21,6 +21,7 @@ const SUSP = [
 // Hard points of the chassis and rider that can hit the snow.
 const HULL = [[0, -0.2, 1.3], [0, -0.34, 0.45], [0, -0.12, -1.65], [0.42, 0.1, 0.2], [-0.42, 0.1, 0.2], [0, 1.2, -0.25], [0.36, 0.72, 0.12], [-0.36, 0.72, 0.12], [0, 0.3, -1.0]].map((p) => new THREE.Vector3(...p));
 
+const PDRAG = 8;
 export class Sled {
   constructor() {
     this.pos = V(); this.vel = V(); this.quat = new THREE.Quaternion(); this.w = V();
@@ -29,7 +30,7 @@ export class Sled {
     this.c = SUSP.map(() => ({ comp: 0, f: 0, sink: 0, base: 0, p: V(), on: false, vlat: 0 }));
     this.vt = 0; this.rpm = 1500; this.trackPhase = 0; this.slip = 0; this.thrust = 0;
     this.dig = 0; this.settle = 0; this.stuckT = 0; this.rocks = 0; this.lastLeanSign = 0; this.lastRockT = -9; this.time = 0;
-    this.steerAngle = 0; this.roll = 0; this.pitch = 0; this.air = 0; this.airStart = V(); this.grounded = true; this.airPeak = 0;
+    this.steerAngle = 0; this.steerVis = 0; this.carve = 0; this.rollT = 0; this.roll = 0; this.pitch = 0; this.air = 0; this.airStart = V(); this.grounded = true; this.airPeak = 0;
     this.speed = 0; this.vlong = 0; this.powder = 0.6; this.nose = 0; this.loadT = 0; this.loadS = 0; this.gload = 1;
     this.surf = 0; this.sinking = false; this.wetT = 0; this.thinT = 0; this.crackT = 0; this.landT = 9; this.safe = V(); this.safeYaw = 0; this.safeT = 0;
     this.events = []; this.throttle = 0; this.reverse = false; this.flipT = 0; this.lean = 0; this.pitchIn = 0; this.hull = 0;
@@ -83,6 +84,7 @@ export class Sled {
     // lean the rider wants: explicit weight shift, plus leaning into the turn
     const leanCmd = s.lean = clamp(inp.lean + inp.steer * 0.85 * sm(1, 6, speed), -1, 1);
 
+    const tilt = hard ? 0 : Math.tan(clamp(s.rollT, -0.85, 0.85)) * s.carve;
     // ---- suspension, soft snow support ----
     const n = s._n, P = s._a, tip = s._b, vp = s._vp;
     let loadT = 0, loadS = 0, nOn = 0, nx = 0, ny = 0, nz = 0;
@@ -90,7 +92,8 @@ export class Sled {
     for (let i = 0; i < 6; i++) {
       const S = SUSP[i], c = s.c[i];
       tip.copy(S.a).applyQuaternion(s.quat).add(s.pos).addScaledVector(Y, -S.L);
-      const h = heightAt(tip.x, tip.z) - c.sink - c.base - (S.kind ? s.dig * (S.a.z < -1 ? 1 : 0.7) : 0);
+      // laid over in powder the inside ski and track edge cut down into the snow, the outside ones come up
+      const h = heightAt(tip.x, tip.z) - c.sink - c.base - (S.kind ? s.dig * (S.a.z < -1 ? 1 : 0.7) : 0) - Math.min(0.75 * D, Math.max(0, -S.a.x * tilt));
       let comp = upright ? (h - tip.y) / Math.max(0.45, Y.y) : 0;
       c.on = comp > 0; c.f = 0;
       if (c.on) {
@@ -178,7 +181,7 @@ export class Sled {
     let hull = 0; s.nose = 0;
     for (let i = 0; i < HULL.length; i++) {
       P.copy(HULL[i]).applyQuaternion(s.quat).add(s.pos);
-      const raw = heightAt(P.x, P.z), h = raw - (i < 3 || i === 8 ? D * 1.0 + 0.1 : 0.1);
+      const raw = heightAt(P.x, P.z), h = raw - (i < 3 || i === 8 ? D * 1.0 + 0.1 : 0.1) - Math.min(0.75 * D, Math.max(0, -HULL[i].x * tilt));
       if (i === 0) s.nose = raw - P.y;
       const pen = h - P.y; if (pen <= 0) continue;
       normalAt(P.x, P.z, n, 1.2);
@@ -192,7 +195,7 @@ export class Sled {
     s.hull = hull;
     // loose powder the body pushes through
     const powDrag = sm(0.3, 0.8, s.nose) * D;
-    F.addScaledVector(s.vel, -(0.75 * speed + 70 * powDrag + (nOn ? 9 : 0) + (surf === 3 && lowY ? 150 : 0)));
+    F.addScaledVector(s.vel, -(0.75 * speed + (hard || !nOn ? 0 : PDRAG * D * speed) + 70 * powDrag + (nOn ? 9 : 0) + (surf === 3 && lowY ? 150 : 0)));
 
     // ---- rider ----
     const grounded = nOn >= 2;
@@ -208,13 +211,19 @@ export class Sled {
       if (upright) {
         // on a sidehill the rider hangs off the uphill side by himself, so the sled stays close to level and can be steered
         const cross = clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7);
-        T.addScaledVector(Z, clamp(3600 * (leanCmd * 0.6 - 0.75 * cross - s.roll) - 620 * wz, -3000, 3000));
+        // In powder the sled is laid on its side panel to turn; throttle is what tips it in and holds it there.
+        const carve = hard ? 0 : sm(2, 7, speed), auth = hard ? 1 : 0.5 + 0.5 * Math.min(1, thr * 1.6 + sm(9, 16, speed) * 0.5);
+        const rollT = leanCmd * (0.6 + 0.2 * carve * Math.min(1, thr * 1.5)) - 0.75 * cross;
+        T.addScaledVector(Z, clamp(3600 * auth * (rollT - s.roll) - 620 * wz, -3000, 3000));
+        s.carve = carve; s.rollT = rollT + 0.75 * cross;
         // the rider moves forward by himself when the front comes up on a climb; only a deliberate pull holds a wheelie
         const lim = inp.pitch > 0.3 ? 0.5 : 0.12;
         let pitchT = inp.pitch * 680; if (s.pitch > lim) pitchT -= (s.pitch - lim) * 5200; pitchT -= 140 * -wx;
         T.addScaledVector(X, -pitchT);
       }
-      T.addScaledVector(Y, -inp.steer * (170 + 30 * Math.min(speed, 16)) * (1 + 1.6 * sm(0.04, 0.22, 1 - tn.y)) * (upright ? 1 : 0));
+      // the turn comes from the leaned hull, so it lags the bars: tip in first, then it carves
+      const cv = hard ? 0 : 0.6 * sm(2, 7, speed), turnIn = inp.steer * (1 - cv) + cv * clamp((s.roll + 0.75 * clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7)) / 0.62, -1.25, 1.25) * (0.75 + 0.35 * Math.min(1, thr * 1.6));
+      T.addScaledVector(Y, -turnIn * (170 + 30 * Math.min(speed, 16)) * (1 + 1.6 * sm(0.04, 0.22, 1 - tn.y)) * (upright ? 1 : 0));
       T.addScaledVector(s.w, -34);
     } else {
       // In the air the rider holds the sled square to the snow below: no roll, no yaw.
@@ -259,6 +268,8 @@ export class Sled {
       s.lastLeanSign = ls; s.lastRockT = s.time;
     }
 
+    { const k = (hard ? 0 : 1) * sm(0.14, 0.42, Math.abs(s.roll)) * sm(2, 6, speed) * (grounded ? 1 : 0);
+      s.steerVis += (lerp(s.steerAngle, -clamp(s.roll, -0.6, 0.6) * 0.75, k) - s.steerVis) * Math.min(1, dt * 9); }
     // ---- integrate ----
     s.vel.addScaledVector(F, dt / MASS);
     // angular: world torque to body rates

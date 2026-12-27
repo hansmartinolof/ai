@@ -2,7 +2,7 @@
 import * as THREE from './three.module.min.js';
 import { U } from './gfx.js';
 import { generateHeights, Terrain, heightAt, normalAt, holes, surfaceAt } from './terrain.js';
-import { axisX, floorY, WIND, powderAt, creekX, levelZ } from './heightfn.js';
+import { axisX, floorY, WIND, powderAt, creekX, levelZ, COURSE, courseX } from './heightfn.js';
 import { Sky } from './sky.js';
 import { Trees } from './trees.js';
 import { Shadows } from './shadows.js';
@@ -51,7 +51,7 @@ const VIEW = { w: 1, h: 1, rot: false };
 
 let terrain, sky, trees, shadows, tracks, parts, flakes, post, model;
 const sled = new Sled(), audio = new Audio();
-const spawn = { x: axisX(1900), z: 1900 };
+const spawn = { x: courseX(COURSE.z0), z: COURSE.z0 };
 // How clear the path to the key light is from a point on the snow (same march as the mountain shadow map).
 function sunClear(x, z) {
   const L = U.uSunDir.value, lh = Math.hypot(L.x, L.z) || 1e-4, dx = L.x / lh, dz = L.z / lh, te = L.y / lh, h0 = heightAt(x, z) + 2.5; let t = 14, sh = 1;
@@ -75,7 +75,7 @@ async function boot() {
   await generateHeights((p) => { bar.style.transform = `scaleX(${0.05 + p * 0.75})`; });
   $('bootMsg').textContent = 'Lägger snö'; await new Promise((r) => setTimeout(r, 30));
   terrain = new Terrain(renderer, Q);
-  sky = new Sky(renderer, Q); sky.setTime(0, true); pickSpawn();
+  sky = new Sky(renderer, Q); sky.setTime(0, true);
   bar.style.transform = 'scaleX(0.86)'; $('bootMsg').textContent = 'Planterar gran'; await new Promise((r) => setTimeout(r, 30));
   trees = new Trees(Q, terrain.detail, spawn); terrain.setForest(trees.forestTex);
   shadows = new Shadows(renderer, Q);
@@ -84,7 +84,7 @@ async function boot() {
   post = new Post(renderer, Q); applyLevel(level);
   model = new SledModel(Q, terrain.detail);
   scene.add(terrain.group, trees.group, sky.dome, model.root, parts.mesh, flakes.mesh);
-  sled.place(spawn.x, spawn.z, 0);
+  sled.place(spawn.x, spawn.z, Math.atan2(courseX(COURSE.z0 - 12) - spawn.x, -12));
   camPos.copy(sled.pos).add(new THREE.Vector3(0, 3, -8)); camDir.set(0, 0, 1);
   resize(); addEventListener('resize', resize); if (window.visualViewport) visualViewport.addEventListener('resize', resize);
   terrain.updateShadow(true);
@@ -160,7 +160,7 @@ function setupTouch() {
     const k = z.dataset.k, px = (e) => (VIEW.rot ? e.clientY : e.clientX), py = (e) => (VIEW.rot ? -e.clientX : e.clientY);
     z.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); try { z.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } tz[k] = { id: e.pointerId, x: px(e), y: py(e), dx: 0, dy: 0, t: performance.now() }; z.classList.add('dn'); });
     z.addEventListener('pointermove', (e) => { const t = tz[k]; if (t && t.id === e.pointerId) { t.dx = clamp((px(e) - t.x) / 70, -1, 1); t.ry = (t.y - py(e)) / 70; const dy = (t.y - py(e)) / 60; t.dy = Math.abs(dy) < 0.3 ? 0 : clamp(dy, -1, 1); } });
-    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(ev, (e) => { if (tz[k] && tz[k].id === e.pointerId) { if (k === 'brake' && tz.gas && performance.now() - tz[k].t < 220) hopReq = true; tz[k] = null; z.classList.remove('dn'); } });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(ev, (e) => { if (tz[k] && tz[k].id === e.pointerId) { tz[k] = null; z.classList.remove('dn'); } });
   }
   const tap = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); audio.init(); fn(); });
   tap('bCam', nextCam); tap('bTime', () => { timeSkip = 6; }); tap('bReset', reset); tap('bPause', pause); tap('bMute', toggleMute);
@@ -183,7 +183,7 @@ function readInput() {
   const g = tz.gas, b = tz.brake;
   if (g || b) {
     // gas is all or nothing; the rider meters it by blipping the throttle
-    if (g) thr = 1; if (b && !g) brk = 1; if (g && b && performance.now() - b.t > 220) pitch = 1;
+    if (g) thr = 1; if (b && !g) brk = 1;
     const tilt = gyro.live && performance.now() - gyro.last < 1000;
     if (tilt) { steer = clamp(gyro.steer, -1, 1); lean = Math.sign(gyro.steer) * clamp((Math.abs(gyro.steer) - 0.75) / 0.6, 0, 1); if (Math.abs(gyro.pitch) > Math.abs(pitch)) pitch = gyro.pitch; }
     else { steer = clamp((g ? g.dx : 0) + (b ? b.dx : 0), -1, 1); lean = Math.sign(steer) * clamp((Math.abs(steer) - 0.8) / 0.2, 0, 1); const dy = (g ? g.dy : 0); if (Math.abs(dy) > Math.abs(pitch)) pitch = -dy; }
@@ -207,7 +207,7 @@ function readInput() {
   const ctrMode = rideMode === 'counter' || rideMode === 'counterInv';
   inp.counter = ctrMode && (touch ? tiltNow : true);
   // counter-steer mode: tipping the phone like a wheel turns the bars, nothing else; the throttle does the rest
-  if (inp.counter) { if (touch) steer = clamp(gyro.steer / 1.3, -1, 1); if (rideMode === 'counterInv') steer = -steer; lean = 0; }
+  if (inp.counter) { if (touch) { steer = clamp(gyro.steer / 1.65, -1, 1); pitch = 0; } if (rideMode === 'counterInv') steer = -steer; lean = 0; }
   inp.manual = !ctrMode && rideMode !== 'auto' && (touch ? twist : true);
   if (inp.manual && touch) { const inv = rideMode === 'manualInv' ? -1 : 1; lean = clamp(gyro.lean + gyro.shift, -1, 1); const y = gyro.yaw; steer = inv * Math.sign(y) * clamp((Math.abs(y) - 1.5) / 15, 0, 1); }
   const rate = ks ? 5 : 30; inp.steer += clamp(steer - inp.steer, -rate * frameDt, rate * frameDt);
@@ -235,11 +235,12 @@ function toast(text, secs = 2.5) { const el = $('toast'); el.textContent = text;
 const lastC = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, ok: false }));
 const rPos = new THREE.Vector3(), rQuat = new THREE.Quaternion(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), camPos = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), look = new THREE.Vector3();
 const brushT = new Map();
-let sunk = 0, respawnT = 0, score = 0, best = store.get('best', 0), runT = 0;
+let sunk = 0, respawnT = 0, score = 0, best = store.get('bestDist', 0), runT = 0, restartT = 0;
 // Points grow the longer a run lasts: metres ridden, worth more on steep ground and among trees, plus air time. Stuck, flipped or sunk ends the run.
 function endRun(why) {
-  if (score > 60) { const rec = score > best; if (rec) { best = Math.round(score); store.set('best', best); } toast(`${why} · ÅKET SLUT ${Math.round(score)} p${rec ? ' · NYTT REKORD' : ''}`, 3.2); }
-  score = 0; runT = 0;
+  if (restartT > 0) return;
+  const rec = score > best; if (rec) { best = Math.round(score); store.set('bestDist', best); }
+  toast(`${why} · ${Math.round(score)} m${rec ? ' · NYTT REKORD' : ''}`, 3.4); restartT = why === 'MÅL' ? 4 : 1.6;
 }
 let frameDt = 1 / 60;
 function step(dt) {
@@ -260,12 +261,12 @@ function step(dt) {
       parts.burst(sled.pos.x, heightAt(sled.pos.x, sled.pos.z) + 0.1, sled.pos.z, Math.floor((24 + e.vy * 16) * Q.partScale), 2.5 + e.vy * 0.55, 1.2 + e.vy * 0.4, 0.5 + k * 0.35, 1.6 + k, 0.5, sled.vel);
       tracks.stamp(sled.pos.x, sled.pos.z, sled.pos.x + sled.Z.x * 0.6, sled.pos.z + sled.Z.z * 0.6, 0.8 + k * 0.5, Math.min(0.5, 0.08 + e.vy * 0.04), 0.06 + k * 0.08, 0.2);
       shake = Math.max(shake, k * 0.5); audio.thud(k); buzz(Math.round(30 + 60 * k));
-      score += e.air * 60;
+
       if (e.air > 0.7) { bestAir = Math.max(bestAir, e.air); toast(`LUFT ${e.air.toFixed(1).replace('.', ',')} s · ${Math.round(e.dist)} m`, 2.2); }
     } else if (e.type === 'tree') {
       emitTree(parts, trees, e.id, clamp(e.v / 10, 0.2, 1)); shake = Math.max(shake, clamp(e.v / 14, 0.1, 0.6)); audio.thud(clamp(e.v / 10, 0.2, 1)); buzz(80);
     } else if (e.type === 'brush') {
-      if ((brushT.get(e.id) || -9) < time - 3) { brushT.set(e.id, time); emitTree(parts, trees, e.id, 0.25); score += 40; }
+      if ((brushT.get(e.id) || -9) < time - 3) { brushT.set(e.id, time); emitTree(parts, trees, e.id, 0.25); }
     } else if (e.type === 'rock') { audio.thud(0.35); buzz(25); }
     else if (e.type === 'crack') { audio.crack(false); parts.burst(sled.pos.x, sled.pos.y - 0.4, sled.pos.z, 6, 2, 1, 0.12, 0.5, 0.5, sled.vel); buzz(12); }
     else if (e.type === 'icebreak') { holes.push([sled.pos.x, sled.pos.z, 2.6]); if (holes.length > 14) holes.shift(); tracks.stamp(sled.pos.x, sled.pos.z, sled.pos.x + 0.01, sled.pos.z, 2.9, -1, 0); audio.crack(false); }
@@ -273,8 +274,8 @@ function step(dt) {
       parts.burst(sled.pos.x, levelZ(sled.pos.z) + 0.1, sled.pos.z, Math.floor(50 * Q.partScale), 4, 5, 0.22, 1.1, 0.4, null);
       audio.crack(true); audio.thud(0.8); buzz([60, 40, 120]); shake = 0.5; toast(e.water ? 'ÖPPET VATTEN · för långsamt' : 'ISEN BRAST · för långsamt', 2.6);
     } else if (e.type === 'drowned') { sunk++; respawnT = 1.1; endRun('SJÖNK'); }
-    else if (e.type === 'tree' && e.v > 9) endRun('TRÄD');
-    else if (e.type === 'flip') { reset(); endRun('VURPA'); }
+    else if (e.type === 'tree' && e.v > 6.5) endRun('TRÄD');
+    else if (e.type === 'flip') endRun('VURPA');
   }
   sled.events.length = 0;
   if (respawnT > 0) { respawnT -= dt; if (respawnT <= 0) { sled.safeT = sled.safeT || 1; sled.place(sled.safe.x, sled.safe.z, sled.safeYaw); for (const l of lastC) l.ok = false; rPos.copy(sled.pos); rQuat.copy(sled.quat); camPos.copy(sled.pos); camPos.y += 3; scenic.t = 99; toast('Tillbaka på fast mark. Över öppet vatten gäller full gas.', 3.5); } }
@@ -313,8 +314,10 @@ function step(dt) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
   if (playing) {
     const rel = sled.pos.y - floorY(sled.pos.z); if (sled.grounded && rel > hi + 12) { hi = rel; if (hi > 120) toast(`HIGHMARK ${Math.round(hi)} m`, 2); }
-    if (sled.grounded && sled.speed > 3 && !sled.sinking) { normalAt(sled.pos.x, sled.pos.z, tmp, 2); let near = 0; trees.near(sled.pos.x, sled.pos.z, 9, () => { near++; }); score += sled.speed * dt * (1 + 5 * (1 - tmp.y) + Math.min(near, 4) * 0.35) * 0.5; runT += dt; }
-    if (sled.stuckT > 3.2 && score > 0) endRun('FAST');
+    // the score is how far down the course the sled has come
+    if (restartT <= 0) { score = Math.max(score, COURSE.z0 - sled.pos.z); if (sled.pos.z < COURSE.z1) endRun('MÅL'); else if (Math.abs(sled.pos.x - courseX(sled.pos.z)) > 90 && sled.pos.z < COURSE.z0) endRun('UTANFÖR BANAN'); }
+    else if ((restartT -= dt) <= 0) { score = 0; runT = 0; sled.place(spawn.x, spawn.z, Math.atan2(courseX(COURSE.z0 - 12) - spawn.x, -12)); for (const l of lastC) l.ok = false; }
+    if (sled.stuckT > 4 && score > 30) endRun('FAST');
     if (sled.stuckT > 1.3 && toastT <= 0.3) toast(touch ? 'FAST · gunga loss: luta vänster–höger, eller backa' : 'FAST · gunga loss med Q och E, eller backa med S', 1.2);
   }
   hud();
@@ -333,7 +336,7 @@ function hud() {
   const v = Math.round(sled.speed * 3.6); if (v !== hudSpeed) { hudSpeed = v; $('speed').textContent = v; }
   const r = Math.round(clamp((sled.rpm - 1000) / 7600, 0, 1) * 50) / 50; if (r !== hudRpm) { hudRpm = r; $('rpm').style.transform = `scaleX(${r})`; $('rpm').classList.toggle('hot', sled.rpm > 7900); }
   if (sky.phase !== hudPhase) { hudPhase = sky.phase; $('phase').textContent = hudPhase; }
-  if (frameNo % 6 === 0) $('score').textContent = `${Math.round(score)} p` + (best ? `  ·  rekord ${best}` : '');
+  if (frameNo % 6 === 0) $('score').textContent = `${Math.round(score)} m` + (best ? `  ·  rekord ${best} m` : '');
   if (frameNo % 20 === 0) $('alt').textContent = `${Math.round(sled.pos.y)} m ö.h.` + (hi > 60 ? ` · highmark ${Math.round(hi)} m` : '');
 }
 
@@ -443,6 +446,6 @@ let quick = 0;
 
 addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 setupTouch();
-window.__ps = { THREE, sled, inp, keys, Q, U, step, render, renderer, camera, scene, audio, get sky() { return sky; }, get terrain() { return terrain; }, get trees() { return trees; }, get parts() { return parts; }, get post() { return post; }, get tracks() { return tracks; }, get model() { return model; },
+window.__ps = { heightAt, courseX, THREE, sled, inp, keys, Q, U, step, render, renderer, camera, scene, audio, get sky() { return sky; }, get terrain() { return terrain; }, get trees() { return trees; }, get parts() { return parts; }, get post() { return post; }, get tracks() { return tracks; }, get model() { return model; },
   start, state: () => state, level: () => level, applyLevel, setTime: (t) => { sky.setTime(t, true); for (let i = 0; i < 3; i++) terrain.updateShadow(true); }, setCam: (m) => { camMode = m; scenic.t = 99; }, scenic, sim(secs, input) { state = 'play'; for (let t = 0; t < secs; t += 1 / 60) { Object.assign(keys, input || {}); step(1 / 60); } }, ready: false };
 boot().then(() => { window.__ps.ready = true; }).catch((e) => { console.error(e); $('bootMsg').textContent = 'Något gick fel: ' + e.message; });

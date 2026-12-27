@@ -104,7 +104,7 @@ void main(){
 }`;
 
 // Sun elevation over the cycle, degrees. Polar winter: the sun never climbs far above the ridges.
-const ELEV = curve([[0, 7.4], [0.12, 6.4], [0.21, 4.4], [0.27, 2.2], [0.31, 0], [0.37, -3.5], [0.45, -8], [0.53, -15], [0.61, -19], [0.7, -15], [0.78, -8], [0.84, -2.5], [0.89, 2.2], [0.95, 5.6], [1, 7.4]]);
+const ELEV = curve([[0, 17], [0.1, 14], [0.19, 8], [0.26, 3], [0.31, 0], [0.37, -3.5], [0.45, -8], [0.53, -15], [0.61, -19], [0.7, -15], [0.78, -8], [0.84, -2.5], [0.89, 3], [0.95, 10], [1, 17]]);
 const PHASES = [[0.26, 'Gyllene timmen'], [0.315, 'Solnedgång'], [0.38, 'Alpglöd'], [0.48, 'Blå timmen'], [0.74, 'Natt'], [0.82, 'Gryning'], [0.9, 'Soluppgång'], [1.01, 'Gyllene timmen']];
 
 export class Sky {

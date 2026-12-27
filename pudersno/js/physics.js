@@ -87,8 +87,8 @@ export class Sled {
     // Counter-steer riding: the only steering input is the bars. In powder at speed, bars turned one way plus throttle
     // lays the sled over the other way; how far depends on both - a little of each is a gentle arc, a lot of each a hard carve.
     const ctr = !!inp.counter, man = !!inp.manual || ctr;
-    s.gasIn += ((ctr ? Math.min(1, thr * 1.15) : 0) - s.gasIn) * Math.min(1, dt * (thr * 1.15 > s.gasIn ? 5 : 2.2));
-    const lv = Math.abs(inp.steer) * s.gasIn, leanIn = ctr ? -Math.sign(inp.steer) * Math.pow(lv, 0.7) * (hard ? 0 : sm(2, 6, speed)) : inp.lean;
+    s.gasIn += ((ctr ? Math.min(1, thr * 1.15) : 0) - s.gasIn) * Math.min(1, dt * (thr * 1.15 > s.gasIn ? 2.6 : 1.8));
+    const lv = Math.abs(inp.steer) * s.gasIn, leanIn = ctr ? -Math.sign(inp.steer) * Math.pow(lv, 0.85) * 0.8 * (hard ? 0 : sm(2, 6, speed)) : inp.lean;
     const leanCmd = s.lean = man ? clamp(leanIn, -1, 1) : clamp(inp.lean + inp.steer * 0.85 * sm(1, 6, speed), -1, 1);
     const cs = man && !ctr ? clamp(-inp.steer * Math.sign(leanCmd), -1, 1) * Math.min(1, Math.abs(leanCmd) * 2.5) : 1;
     s.counter = cs;
@@ -167,7 +167,7 @@ export class Sled {
       if (!c.on) continue;
       normalAt(c.p.x, c.p.z, n, 0.9);
       vp.copy(s.w).cross(s._r.subVectors(c.p, s.pos)).add(s.vel);
-      if (S.kind === 0) { const d = s.steerAngle * (ctr ? 1 - s.carve * (1 + 0.6 * sm(0.1, 0.35, Math.abs(s.roll))) : man ? 1 - 1.6 * s.carve * sm(0.1, 0.35, Math.abs(s.roll)) : 1) + 0.4 * s.roll; tf.copy(Z).multiplyScalar(Math.cos(d)).addScaledVector(X, -Math.sin(d)); } else tf.copy(Z);
+      if (S.kind === 0) { const d = s.steerAngle * (ctr ? -(1 - 0.4 * s.carve) : man ? 1 - 1.6 * s.carve * sm(0.1, 0.35, Math.abs(s.roll)) : 1) + 0.4 * s.roll; tf.copy(Z).multiplyScalar(Math.cos(d)).addScaledVector(X, -Math.sin(d)); } else tf.copy(Z);
       tf.addScaledVector(n, -tf.dot(n)).normalize(); tl.crossVectors(n, tf);
       const vlo = vp.dot(tf), vla = vp.dot(tl), f = c.f, sk = c.sink + (S.kind ? s.dig : 0);
       c.vlat = vla;
@@ -223,17 +223,17 @@ export class Sled {
         // In powder the sled is laid on its side panel to turn; throttle is what tips it in and holds it there.
         const carve = hard ? 0 : sm(2, 7, speed), auth = hard ? 1 : 0.5 + 0.5 * Math.min(1, thr * 1.6 + sm(9, 16, speed) * 0.5);
         const bite = man ? lerp(1, cs >= 0 ? 0.5 + 0.5 * cs : 0.5 + 0.35 * cs, carve) : 1;
-        const rollT = leanCmd * (0.6 + 0.2 * carve * Math.min(1, thr * 1.5)) * bite - 0.75 * cross;
+        const rollT = leanCmd * (ctr ? 0.62 : 0.6 + 0.2 * carve * Math.min(1, thr * 1.5)) * bite - 0.75 * cross;
         T.addScaledVector(Z, clamp(3600 * auth * (man ? lerp(1, 0.65 + 0.35 * Math.max(cs, 0), carve) : 1) * (rollT - s.roll) - 620 * wz, -3000, 3000));
         s.carve = carve; s.rollT = rollT + 0.75 * cross;
         // the rider moves forward by himself when the front comes up on a climb; only a deliberate pull holds a wheelie
         const lim = inp.pitch > 0.3 ? 0.5 : 0.12;
-        let pitchT = inp.pitch * 680; if (s.pitch > lim) pitchT -= (s.pitch - lim) * 5200; pitchT -= 140 * -wx;
+        let pitchT = inp.pitch * 680; if (s.pitch > lim) pitchT -= (s.pitch - lim) * 9000; pitchT -= 260 * -wx;
         T.addScaledVector(X, -pitchT);
       }
       // the turn comes from the leaned hull, so it lags the bars: tip in first, then it carves
-      const cv = hard ? 0 : (ctr ? 1 : man ? 0.88 : 0.6) * sm(2, 7, speed), turnIn = inp.steer * (1 - cv) + cv * clamp((s.roll + 0.75 * clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7)) / 0.62, -1.25, 1.25) * (0.75 + 0.35 * Math.min(1, thr * 1.6));
-      T.addScaledVector(Y, -turnIn * (170 + 30 * Math.min(speed, 16)) * (1 + 1.6 * sm(0.04, 0.22, 1 - tn.y)) * (upright ? 1 : 0));
+      const cv = hard ? 0 : (ctr ? 1 : man ? 0.88 : 0.6) * sm(2, 7, speed), turnIn = (ctr ? -inp.steer : inp.steer) * (1 - cv) + cv * clamp((s.roll + 0.75 * clamp(Math.asin(clamp(X.y, -1, 1)) - s.roll, -0.7, 0.7)) / 0.62, -1.25, 1.25) * (0.75 + 0.35 * Math.min(1, thr * 1.6));
+      T.addScaledVector(Y, -turnIn * (ctr ? 0.7 : 1) * (170 + 30 * Math.min(speed, 16)) * (1 + 1.6 * sm(0.04, 0.22, 1 - tn.y)) * (upright ? 1 : 0));
       T.addScaledVector(s.w, -34);
     } else {
       // In the air the rider holds the sled square to the snow below: no roll, no yaw.
@@ -263,7 +263,7 @@ export class Sled {
     // ---- stuck, digging in, rocking free ----
     const aslip = Math.abs(slip);
     if (grounded) {
-      s.dig += dt * clamp(aslip - 3, 0, 9) * 0.026 * D * (1 - sm(0.6, 3, speed));
+      s.dig += dt * clamp(aslip - 3, 0, 9) * 0.016 * D * (1 - sm(0.6, 3, speed));
       s.dig -= dt * s.dig * (0.3 + 2.5 * sm(1.2, 4, speed));
       if (speed < 0.5) s.settle = Math.min(1, s.settle + dt * 0.45); else s.settle = Math.max(0, s.settle - dt * (0.4 + speed));
     } else s.dig *= 1 - dt * 6;

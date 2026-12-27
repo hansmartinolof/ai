@@ -72,13 +72,35 @@ export function waterField(x, z, out) {
     W = Math.max(W, 0.5 + (R - rr) / 10);
     O = Math.max(O, Math.min(0.5 + (vnoise(x / 60 + c, z / 60) - 0.7) * 3.5, 0.5 + (R - 14 - rr) / 8));
   }
-  out[0] = clamp(W, 0, 1); out[1] = clamp(O, 0, 1); return out;
+  // the route always crosses on sound ice; open water and thin ice lie beside it
+  out[0] = clamp(W, 0, 1); out[1] = clamp(O, 0, 1) * sm(COURSE.half + 3, COURSE.half + 12, Math.abs(x - courseX(z))); return out;
 }
 const _wf = [0, 0];
 export const WIND = [0.26, 0.966];
 
 // Height of the untouched snow surface in metres.
+// ---- the course: a marked route down the valley, ridden from the upper end towards decreasing z ----
+export const COURSE = { z0: 11300, z1: 900, half: 13 };
+export const courseX = (z) => creekX(z) + 72 + 40 * Math.sin(z * 0.0105 + 0.6) + 14 * Math.sin(z * 0.031);
+// kickers [z, height] and roller sections [z, length]; none on the lakes
+export const JUMPS = [[10950, 1.2], [9700, 1.5], [9050, 1.3], [7700, 1.7], [6900, 1.4], [6350, 1.6], [4900, 1.8], [4350, 1.4], [2800, 1.6], [2100, 1.9], [1400, 1.5]];
+export const ROLLERS = [[9400, 90], [7250, 110], [4650, 100], [2450, 120]];
+function courseShape(z) {
+  let a = 0;
+  for (const [zj, hj] of JUMPS) { const u = z - zj; if (u > -6 && u < 18) a += hj * (u > 0 ? Math.pow(1 - u / 18, 1.6) : sm(-6, 0, u)); }
+  for (const [zr, len] of ROLLERS) { const u = zr - z; if (u > 0 && u < len) a += 0.45 * Math.sin(u / 11 * 6.2832) * sm(0, 12, u) * sm(len, len - 12, u); }
+  return a;
+}
 export function terrainHeight(x, z) {
+  const h = rawHeight(x, z), dx = Math.abs(x - courseX(z));
+  if (dx > 46 || z > COURSE.z0 + 120 || z < COURSE.z1 - 120) return h;
+  // the route is benched level across the fall line and carries the jumps and rollers
+  const w = sm(46, COURSE.half + 3, dx);
+  // the centre line is smoothed along the route so that only the built jumps throw the sled
+  let c = 0; for (let k = -4; k <= 4; k++) { const zz = z + k * 9; c += rawHeight(courseX(zz), zz) * (5 - Math.abs(k)); }
+  return h + (c / 25 - h) * w + courseShape(z) * sm(COURSE.half + 8, COURSE.half - 2, dx);
+}
+function rawHeight(x, z) {
   const d = x - axisX(z), ad = Math.abs(d), east = d > 0;
   const warp = gfbm(x / 800 + 3, z / 800 + 9, 2) - 0.5;
   const u = clamp(ad / 1900 + warp * 0.3, 0, 1.6);
@@ -129,5 +151,10 @@ export function forestAt(x, z) {
   const ad = Math.abs(x - axisX(z));
   const dc = Math.abs(x - creekX(z)); let k = sm(14, 40, dc);
   for (const [c, r] of LAKES) if (Math.abs(z - c) < r * 1.6) k *= sm(r * 1.2, r * 1.45, Math.hypot(x - creekX(c), z - c));
-  return sm(0.33, 0.52, fbm(x / 250 + 13, z / 250 + 77, 3)) * k * (0.35 + 0.65 * sm(30, 260, ad));
+  const f = sm(0.33, 0.52, fbm(x / 250 + 13, z / 250 + 77, 3)) * k * (0.35 + 0.65 * sm(30, 260, ad));
+  if (z > COURSE.z0 + 60 || z < COURSE.z1 - 60) return f;
+  // the route itself is clear; forest stands thick along both sides of it (except out on the lakes)
+  const dx = Math.abs(x - courseX(z));
+  if (dx < COURSE.half + 1.5) return 0;
+  return Math.max(f, 1.25 * k * sm(COURSE.half + 1.5, COURSE.half + 6, dx) * sm(85, 45, dx));
 }

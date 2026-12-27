@@ -1,7 +1,7 @@
 // Snow-laden spruces: placement below the treeline, instanced drawing in 256 m cells with two levels of detail,
 // a spatial grid for collisions and a coarse density map so distant forest still reads on the terrain.
 import * as THREE from './three.module.min.js';
-import { WX, WZ, floorY, forestAt, vnoise } from './heightfn.js';
+import { WX, WZ, floorY, forestAt, vnoise, COURSE, courseX, JUMPS } from './heightfn.js';
 import { heightAt, slopeAt, surfaceAt } from './terrain.js';
 import { U, LIT_UNIFORMS, GLSL_COMMON, GLSL_SHADOW } from './gfx.js';
 import { mergeGeoms, hash, clamp, lerp, sm, mat4 } from './util.js';
@@ -87,7 +87,24 @@ function spruce(hi, detail = 2) {
   return mergeGeoms(parts, true);
 }
 
+const MARK_VERT = /* glsl */`
+varying vec3 vW, vN; varying float vY;
+void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vY = position.y; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const MARK_FRAG = /* glsl */`
+${GLSL_COMMON}
+varying vec3 vW, vN; varying float vY;
+void main(){ vec3 N = normalize(vN); vec3 alb = vY > 1.75 ? vec3(0.85, 0.05, 0.03) : vec3(0.75, 0.42, 0.2);
+  vec3 col = alb * (uSunCol * max(dot(N, uSunDir), 0.) * 0.8 + ambientLight(N));
+  gl_FragColor = vec4(applyFog(col, vW), 0.); }`;
 export class Trees {
+  // a pole with a red cross on top at every marker position
+  markGeom(marks, detailTex) {
+    const bx = (w, h, d, x, y, z, rz) => ({ g: new THREE.BoxGeometry(w, h, d), m: 0, mat: mat4(x, y, z, 0, 0, rz), color: new THREE.Color(1, 1, 1) });
+    const g = mergeGeoms([bx(0.07, 2.3, 0.07, 0, 1.15, 0, 0), bx(0.09, 0.75, 0.03, 0, 2.15, 0, 0.785), bx(0.09, 0.75, 0.03, 0, 2.15, 0, -0.785)], true);
+    const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: MARK_VERT, fragmentShader: MARK_FRAG, uniforms: { ...LIT_UNIFORMS() } }), marks.length / 3);
+    const M = new THREE.Matrix4(); for (let i = 0; i < marks.length / 3; i++) { M.makeTranslation(marks[i * 3], marks[i * 3 + 1] - 0.5, marks[i * 3 + 2]); m.setMatrixAt(i, M); }
+    m.frustumCulled = false; this.group.add(m); this.marks = m;
+  }
   constructor(Q, detailTex, spawn) {
     this.group = new THREE.Group();
     const CS = 256, cx = WX / CS, cz = WZ / CS, SP = Q.treeSpacing;
@@ -102,11 +119,30 @@ export class Trees {
       if (rel > tl) continue;
       const k = sm(tl, tl - 80, rel); if (r > (f * 0.72 + 0.012) * k) continue;
       if (slopeAt(x, z) > 0.62) continue;
-      if (Math.hypot(x - spawn.x, z - spawn.z) < 22) continue;
+      if (Math.hypot(x - spawn.x, z - spawn.z) < 14) continue;
       const hgt = lerp(4.2, 11.5, k * (0.45 + 0.55 * hash(hsh + 3)));
       list.push(x, y - 0.25, z, hgt);
       fd[Math.min(fh - 1, Math.floor(z / WZ * fh)) * fw + Math.min(fw - 1, Math.floor(x / WX * fw))] += 0.34;
     }
+    // obstacle trees standing in the route: singles to ride around and pairs to thread, closer together further down
+    const marks = [];
+    for (let z = COURSE.z0 - 110, k = 0; z > COURSE.z1; k++) {
+      const prog = (COURSE.z0 - z) / (COURSE.z0 - COURSE.z1), cxz = courseX(z), nearJump = JUMPS.some(([zj]) => z - zj > -45 && z - zj < 30);
+      if (!nearJump && !surfaceAt(cxz, z)) {
+        const gate = k % 4 === 3, o = (hash(k * 37 + 5) * 2 - 1) * (COURSE.half - 4);
+        for (const off of gate ? [o * 0.4 - 5.2, o * 0.4 + 5.2] : [o]) { const x = cxz + off; list.push(x, heightAt(x, z) - 0.25, z, 5 + 3.5 * hash(k * 91 + off)); }
+      }
+      z -= lerp(44, 26, prog) * (0.8 + 0.4 * hash(k * 13 + 1));
+    }
+    // the forest edge: trees stand close along both sides so the route reads as a cut through the woods
+    for (let z = COURSE.z0 + 40, k = 0; z > COURSE.z1 - 40; z -= 4.5, k++) for (const sd of [-1, 1]) for (let r = 0; r < 2; r++) {
+      const hh = k * 3 + (sd + 1) + r * 7919, x = courseX(z + (hash(hh) - 0.5) * 4) + sd * (COURSE.half + 2.5 + (r ? 5 + 16 * hash(hh + 1) : 3.5 * hash(hh + 1)));
+      if (x < 40 || x > WX - 40 || surfaceAt(x, z)) continue;
+      list.push(x, heightAt(x, z) - 0.25, z, r ? 6 + 5.5 * hash(hh + 2) : 4.5 + 4.5 * hash(hh + 2));
+    }
+    // trail markers along both edges, like a marked sled trail
+    for (let z = COURSE.z0; z > COURSE.z1; z -= 45) for (const sd of [-1, 1]) { const x = courseX(z) + sd * (COURSE.half + 0.6); marks.push(x, heightAt(x, z), z); }
+    this.markGeom(marks, detailTex);
     const n = this.count = list.length / 4;
     this.x = new Float32Array(n); this.z = new Float32Array(n); this.h = new Float32Array(n); this.y = new Float32Array(n);
     this.grid = new Map(); this.GS = 16;

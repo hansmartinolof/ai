@@ -182,8 +182,8 @@ function readInput() {
   // touch: right thumb gas, left thumb brake, both together shifts the weight back
   const g = tz.gas, b = tz.brake;
   if (g || b) {
-    // gas is analogue: a press is 55 %, slide the thumb up for full, down to ease off
-    if (g) thr = clamp(0.55 + (g.ry || 0) * 0.5, 0.15, 1); if (b && !g) brk = 1; if (g && b && performance.now() - b.t > 220) pitch = 1;
+    // gas is all or nothing; the rider meters it by blipping the throttle
+    if (g) thr = 1; if (b && !g) brk = 1; if (g && b && performance.now() - b.t > 220) pitch = 1;
     const tilt = gyro.live && performance.now() - gyro.last < 1000;
     if (tilt) { steer = clamp(gyro.steer, -1, 1); lean = Math.sign(gyro.steer) * clamp((Math.abs(gyro.steer) - 0.75) / 0.6, 0, 1); if (Math.abs(gyro.pitch) > Math.abs(pitch)) pitch = gyro.pitch; }
     else { steer = clamp((g ? g.dx : 0) + (b ? b.dx : 0), -1, 1); lean = Math.sign(steer) * clamp((Math.abs(steer) - 0.8) / 0.2, 0, 1); const dy = (g ? g.dy : 0); if (Math.abs(dy) > Math.abs(pitch)) pitch = -dy; }

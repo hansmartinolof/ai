@@ -358,13 +358,13 @@ function render() {
   if (U.uHeadCol.value.x > 0) shadows.updateHead(scene, U.uHeadPos.value, U.uHeadDir.value);
   sky.dome.visible = true; parts.mesh.visible = true; flakes.mesh.visible = true; terrain.group.visible = true;
   // from the rider's eyes his own head and body are not drawn (they still cast their shadow)
-  for (const m of [model.head, model.torso, model.pack, model.hipsM, model.limb.thighL, model.limb.thighR, model.limb.uarmL, model.limb.uarmR]) m.visible = !povNow;
+  for (const m of model.povHide) m.visible = !povNow;
   terrain.shared.uGlitter.value = sky.keyIsMoon ? 0.5 : 1;
   flakes.u.uPx.value = post.h / (2 * Math.tan(camera.fov * Math.PI / 360));
   renderer.setRenderTarget(post.scene); renderer.setClearColor(0x000000, 0); renderer.clear();
   renderer.render(scene, camera);
   post.finish(camera, sky, null);
-  for (const m of [model.head, model.torso, model.pack, model.hipsM, model.limb.thighL, model.limb.thighR, model.limb.uarmL, model.limb.uarmR]) m.visible = true;
+  for (const m of model.povHide) m.visible = true;
 }
 function fullH() { return window.visualViewport ? visualViewport.height : innerHeight; }
 function resize() {

@@ -22,8 +22,9 @@ varying vec3 vW, vN, vC;
 void main(){
   vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(cameraPosition - vW), L = uSunDir;
-  float fol = vC.g, nz = texture(uDetail, vW.xz * 0.31 + vW.y * 0.17).b;
-  float sn = smoothstep(0.5, 0.7, N.y + (nz - 0.5) * 0.9 + vC.b * 0.12) * fol * step(0., float(gl_FrontFacing) - 0.5);
+  float fol = vC.g, nz = texture(uDetail, vW.xz * 0.13 + vW.y * 0.09).b;
+  // heavy snow pillows on the boughs, dark needles showing between them
+  float sn = smoothstep(0.52, 0.6, N.y * 0.75 + (nz - 0.5) * 1.5 + 0.1 + vC.b * 0.1) * fol * step(0., float(gl_FrontFacing) - 0.5);
   vec3 alb = mix(mix(vec3(0.05, 0.035, 0.025), mix(vec3(0.010, 0.026, 0.017), vec3(0.028, 0.06, 0.03), vC.b * nz * 1.6), fol), vec3(0.93, 0.95, 0.98), sn);
   float ndl = dot(N, L), wrap = clamp((ndl + 0.3) / 1.3, 0., 1.);
   float mtn = mtnShadow(vW), sh = mtn; if (sh > 0.003) sh *= sunShadow(vW, N);

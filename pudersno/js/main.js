@@ -242,9 +242,9 @@ function step(dt) {
     const L = lastC[i]; let x, z, on, w, depth, soft;
     const D = sled.surf ? 0 : sled.powder;
     if (i < 2) { const c = sled.c[i]; x = c.p.x; z = c.p.z; on = c.on && !sled.surf; w = 0.16; depth = c.sink + 0.03 + 0.14 * D; soft = 0.35; }
-    else if (i === 2) { const a = sled.c[2], b = sled.c[3]; on = (a.on || b.on) && !sled.surf; x = (a.p.x + b.p.x) / 2; z = (a.p.z + b.p.z) / 2; w = 0.29; depth = (a.sink + b.sink) / 2 + sled.dig + 0.05 + 0.24 * D; soft = 0.6; }
-    else { on = !sled.surf && (sled.hull > 200 || sled.c[2].on); x = sled.pos.x + sled.Z.x * 0.3; z = sled.pos.z + sled.Z.z * 0.3; w = 0.56; depth = clamp((sled.c[2].sink + sled.c[0].sink) * 0.45 + 0.13 * D, 0, 0.45); soft = 0.25; }
-    if (on) { if (L.ok && Math.hypot(x - L.x, z - L.z) < 4) tracks.stamp(L.x, L.z, x, z, w, depth, depth * 0.3 + 0.015, soft); L.x = x; L.z = z; }
+    else if (i === 2) { const a = sled.c[2], b = sled.c[3]; on = (a.on || b.on) && !sled.surf; x = (a.p.x + b.p.x) / 2; z = (a.p.z + b.p.z) / 2; w = 0.36; depth = (a.sink + b.sink) / 2 + sled.dig + 0.05 + 0.4 * D; soft = 0.6; }
+    else { on = !sled.surf && (sled.hull > 200 || sled.c[2].on); x = sled.pos.x + sled.Z.x * 0.3; z = sled.pos.z + sled.Z.z * 0.3; w = 0.66; depth = clamp((sled.c[2].sink + sled.c[0].sink) * 0.5 + 0.26 * D, 0, 0.6); soft = 0.2; }
+    if (on) { if (L.ok && Math.hypot(x - L.x, z - L.z) < 4) tracks.stamp(L.x, L.z, x, z, w, depth, depth * 0.42 + 0.02, soft); L.x = x; L.z = z; }
     L.ok = on;
   }
   tracks.flush();

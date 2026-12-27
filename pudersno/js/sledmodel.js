@@ -60,7 +60,7 @@ void main(){
 }`;
 
 const C = (hex) => new THREE.Color(hex);
-export const ACCENT = C(0xff3a0d), ACC2 = C(0xffd21f), BLACK = C(0x0a0a0c), DARK = C(0x1a1b1f), GREY = C(0x3a3d44), ALU = C(0x9aa0a6), WHITE = C(0xe9ecef);
+export const ACCENT = C(0xe01418), SILVER = C(0xd0d4d8), ACC2 = C(0xffd21f), BLACK = C(0x0a0a0c), DARK = C(0x1a1b1f), GREY = C(0x3a3d44), ALU = C(0x9aa0a6), WHITE = C(0xe9ecef);
 
 const box = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0, color = BLACK) => ({ g: new THREE.BoxGeometry(w, h, d), m: 0, mat: mat4(x, y, z, rx, ry, rz), color });
 const cyl = (r, len, x, y, z, rx = 0, ry = 0, rz = 0, color = BLACK, seg = 10, r2 = r) => ({ g: new THREE.CylinderGeometry(r2, r, len, seg), m: 0, mat: mat4(x, y, z, rx, ry, rz), color });
@@ -114,7 +114,7 @@ export class SledModel {
     const U = LIT_UNIFORMS();
     const mk = (rough, metal, o = {}) => new THREE.ShaderMaterial({ vertexShader: STD_VERT, fragmentShader: STD_FRAG, vertexColors: true, defines: { SH_TAPS: Q.shTaps }, side: o.side || THREE.FrontSide,
       uniforms: { ...U, uDetail: { value: detailTex }, uRough: { value: rough }, uMetal: { value: metal }, uEmis: { value: o.emis || 0 }, uCoat: { value: o.coat || 0 }, uDust: { value: o.dust === undefined ? 0.55 : o.dust }, uTint: { value: new THREE.Color(o.tint || 0xffffff) } } });
-    const paint = mk(0.42, 0, { coat: 1, dust: 0.45 }), plastic = mk(0.55, 0), metal = mk(0.35, 1, { dust: 0.4 }), rubber = mk(0.92, 0, { dust: 0.3 }), fabric = mk(0.88, 0, { dust: 0.42 }), seatM = mk(0.7, 0, { dust: 0.6 }),
+    const paint = mk(0.38, 0, { coat: 1, dust: 0.5 }), plastic = mk(0.55, 0), metal = mk(0.35, 1, { dust: 0.4 }), rubber = mk(0.92, 0, { dust: 0.3 }), fabric = mk(0.88, 0, { dust: 0.42 }), seatM = mk(0.7, 0, { dust: 0.6 }),
       visor = mk(0.08, 1, { dust: 0 }), lampM = mk(0.3, 0, { emis: 30, dust: 0 }), tailM = mk(0.4, 0, { emis: 6, dust: 0 }), glass = mk(0.1, 0, { coat: 1, dust: 0.2 });
     this.lampMat = lampM; this.root = new THREE.Group();
     const add = (parts, mat, parent = this.root) => { const m = new THREE.Mesh(mergeGeoms(parts, true), mat); m.layers.enable(1); parent.add(m); return m; };
@@ -123,7 +123,7 @@ export class SledModel {
     // ---- bodywork ----
     // hood: a sharp centre ridge, a shoulder line and flat flanks, tapering to a low pointed nose
     const hoodSt = [[0.02, 0.33, -0.06, 0.44], [0.3, 0.34, -0.07, 0.43], [0.62, 0.32, -0.08, 0.34], [0.95, 0.26, -0.1, 0.2], [1.2, 0.17, -0.12, 0.07], [1.4, 0.06, -0.13, -0.06]].map(([z, w, yb, yt], i) => {
-      const H = yt - yb; return { z, p: [[0, yb, K], [w * 0.92, yb, K], [w, yb + H * 0.22, K], [w * 0.96, yb + H * 0.5, i < 4 ? A : K], [w * 0.62, yb + H * 0.82, A], [w * 0.2, yt - H * 0.03, A], [0, yt, K]] };
+      const H = yt - yb; return { z, p: [[0, yb, K], [w * 0.92, yb, K], [w, yb + H * 0.22, i === 2 ? A : K], [w * 0.96, yb + H * 0.5, i === 1 || i === 3 ? A : i === 2 ? WHITE : K], [w * 0.62, yb + H * 0.82, i === 2 ? A : K], [w * 0.2, yt - H * 0.03, K], [0, yt, K]] };
     });
     add([part(loft(hoodSt))], paint);
     // belly pan and bulkhead
@@ -132,29 +132,32 @@ export class SledModel {
     // side panels with intake, footwell and knee pads
     const side = [];
     for (const sx of [1, -1]) {
-      side.push(box(0.035, 0.24, 0.6, sx * 0.345, 0.05, 0.24, 0, sx * 0.07, sx * -0.06, K), box(0.04, 0.085, 0.5, sx * 0.362, 0.13, 0.3, 0, sx * 0.07, sx * -0.06, A),
-        box(0.045, 0.03, 0.3, sx * 0.37, 0.02, 0.32, 0, sx * 0.07, sx * -0.06, ACC2), box(0.02, 0.11, 0.22, sx * 0.366, -0.07, 0.36, 0, sx * 0.07, sx * -0.06, GREY),
-        box(0.05, 0.2, 0.16, sx * 0.3, 0.2, -0.04, 0.2, sx * 0.1, 0, D));
+      side.push(box(0.035, 0.26, 0.62, sx * 0.345, 0.04, 0.24, 0, sx * 0.07, sx * -0.06, K), box(0.04, 0.3, 0.06, sx * 0.366, 0.05, 0.4, 0.7, sx * 0.07, sx * -0.06, A), box(0.04, 0.26, 0.035, sx * 0.367, 0.05, 0.3, 0.7, sx * 0.07, sx * -0.06, WHITE),
+        box(0.04, 0.2, 0.05, sx * 0.366, 0.06, 0.14, 0.7, sx * 0.07, sx * -0.06, A), box(0.02, 0.09, 0.2, sx * 0.368, -0.05, 0.42, 0, sx * 0.07, sx * -0.06, GREY),
+        box(0.05, 0.2, 0.16, sx * 0.3, 0.2, -0.04, 0.2, sx * 0.1, 0, D), box(0.02, 0.03, 0.09, sx * 0.2, -0.02, 1.2, 0, sx * 0.5, 0, ACC2));
     }
-    side.push(box(0.5, 0.06, 0.05, 0, -0.09, 1.46, 0, 0, 0, K), box(0.22, 0.05, 0.1, 0, 0.42, 0.12, -0.4, 0, 0, D));
+    // red front bumper loop, headlight pod under the windshield
+    side.push(box(0.24, 0.08, 0.16, 0, 0.35, 0.68, -0.45, 0, 0, K));
+    add([tube(P3(0.2, -0.13, 1.28), P3(0.15, -0.07, 1.52), 0.018, A), tube(P3(-0.2, -0.13, 1.28), P3(-0.15, -0.07, 1.52), 0.018, A), tube(P3(0.15, -0.07, 1.52), P3(-0.15, -0.07, 1.52), 0.018, A), tube(P3(0.2, -0.13, 1.28), P3(0.21, 0.0, 1.12), 0.018, A), tube(P3(-0.2, -0.13, 1.28), P3(-0.21, 0.0, 1.12), 0.018, A)], paint);
+    side.push(box(0.22, 0.05, 0.1, 0, 0.42, 0.12, -0.4, 0, 0, D));
     add(side, plastic);
     // windshield and gauge
-    add([box(0.3, 0.2, 0.012, 0, 0.53, 0.3, -0.75, 0, 0, C(0x050608)), box(0.16, 0.012, 0.1, 0, 0.455, 0.2, 0.5, 0, 0, C(0x050608))], glass);
+    add([box(0.3, 0.3, 0.012, 0, 0.56, 0.42, -0.55, 0, 0, C(0x050608)), box(0.16, 0.012, 0.1, 0, 0.455, 0.2, 0.5, 0, 0, C(0x050608))], glass);
     // LED headlights in the nose flanks, tail light
-    add([box(0.12, 0.035, 0.03, 0.085, 0.085, 1.2, -0.5, 0.45, 0, C(0xfff4e0)), box(0.12, 0.035, 0.03, -0.085, 0.085, 1.2, -0.5, -0.45, 0, C(0xfff4e0)), box(0.2, 0.012, 0.02, 0, 0.02, 1.33, -0.4, 0, 0, C(0xfff4e0))], lampM);
+    add([box(0.1, 0.05, 0.02, 0.06, 0.33, 0.77, -0.45, 0.15, 0, C(0xfff4e0)), box(0.1, 0.05, 0.02, -0.06, 0.33, 0.77, -0.45, -0.15, 0, C(0xfff4e0))], lampM);
     add([box(0.16, 0.035, 0.02, 0, 0.12, -1.68, 0, 0, 0, C(0xff0a04))], tailM);
     // seat: tall and narrow, stepped up at the back
-    const seat = [[-1.12, 0.1, 0.02, 0.2], [-0.95, 0.14, 0.02, 0.33], [-0.5, 0.15, 0.02, 0.3], [-0.1, 0.14, 0.02, 0.27], [0.06, 0.1, 0.02, 0.36]].map(([z, w, yb, yt]) => ({ z, p: [[0, yb, K], [w, yb, K], [w * 1.05, yb + (yt - yb) * 0.55, D], [w * 0.7, yt, D], [0, yt + 0.01, A]] }));
+    const seat = [[-1.12, 0.1, 0.02, 0.2], [-0.95, 0.14, 0.02, 0.33], [-0.5, 0.15, 0.02, 0.3], [-0.1, 0.14, 0.02, 0.27], [0.06, 0.1, 0.02, 0.36]].map(([z, w, yb, yt]) => ({ z, p: [[0, yb, K], [w, yb, K], [w * 1.05, yb + (yt - yb) * 0.55, A], [w * 0.7, yt, C(0x8d9096)], [0, yt + 0.01, C(0x8d9096)]] }));
     add([part(loft(seat, false))], seatM);
     // tunnel, running boards with rails, bumpers, flap
     const tun = [box(0.4, 0.025, 1.82, 0, 0.005, -0.78, 0, 0, 0, D), box(0.02, 0.15, 1.78, 0.2, -0.07, -0.78, 0, 0, 0, GREY), box(0.02, 0.15, 1.78, -0.2, -0.07, -0.78, 0, 0, 0, GREY), cyl(0.03, 0.05, 0.1, 0.05, -0.2, 0, 0, 0, ACC2, 10)];
     for (const sx of [1, -1]) {
-      tun.push(box(0.2, 0.02, 1.0, sx * 0.31, -0.2, -0.42, 0, 0, 0, GREY), tube(P3(sx * 0.41, -0.19, 0.08), P3(sx * 0.41, -0.19, -0.9), 0.014, ALU), tube(P3(sx * 0.41, -0.19, -0.9), P3(sx * 0.22, -0.1, -1.15), 0.014, ALU),
-        tube(P3(sx * 0.41, -0.19, 0.08), P3(sx * 0.33, -0.05, 0.2), 0.014, ALU), box(0.2, 0.05, 0.03, sx * 0.31, -0.17, 0.07, -0.5, 0, 0, GREY),
-        tube(P3(sx * 0.21, 0.02, -1.4), P3(sx * 0.25, 0.1, -1.72), 0.016, ALU));
+      tun.push(box(0.2, 0.02, 1.0, sx * 0.31, -0.2, -0.42, 0, 0, 0, GREY), tube(P3(sx * 0.41, -0.19, 0.08), P3(sx * 0.41, -0.19, -0.9), 0.014, D), tube(P3(sx * 0.41, -0.19, -0.9), P3(sx * 0.22, -0.1, -1.15), 0.014, D),
+        tube(P3(sx * 0.41, -0.19, 0.08), P3(sx * 0.33, -0.05, 0.2), 0.014, D), box(0.2, 0.05, 0.03, sx * 0.31, -0.17, 0.07, -0.5, 0, 0, GREY),
+        tube(P3(sx * 0.21, 0.02, -1.4), P3(sx * 0.25, 0.1, -1.72), 0.016, D));
       for (let k = 0; k < 6; k++) tun.push(box(0.16, 0.022, 0.03, sx * 0.31, -0.188, -0.05 - k * 0.16, 0, 0, 0, K));
     }
-    tun.push(tube(P3(0.25, 0.1, -1.72), P3(-0.25, 0.1, -1.72), 0.016, ALU), tube(P3(0.17, -0.1, 1.46), P3(0.2, -0.02, 1.25), 0.016, ALU), tube(P3(-0.17, -0.1, 1.46), P3(-0.2, -0.02, 1.25), 0.016, ALU));
+    tun.push(tube(P3(0.25, 0.1, -1.72), P3(-0.25, 0.1, -1.72), 0.016, D), tube(P3(0.17, -0.1, 1.46), P3(0.2, -0.02, 1.25), 0.016, D), tube(P3(-0.17, -0.1, 1.46), P3(-0.2, -0.02, 1.25), 0.016, D));
     add(tun, metal);
     add([box(0.4, 0.3, 0.015, 0, -0.26, -1.7, 0.3, 0, 0, K), box(0.3, 0.05, 0.016, 0, -0.2, -1.705, 0.3, 0, 0, A)], rubber);
     // handlebar: tall riser, bar with hooks, hand guards, mountain strap
@@ -162,19 +165,19 @@ export class SledModel {
     this.barYaw = new THREE.Group(); this.bar.add(this.barYaw);
     const hb = [cyl(0.024, 0.34, 0, 0.17, 0, 0, 0, 0, D), box(0.07, 0.12, 0.06, 0, 0.37, 0, 0, 0, 0, K), tube(P3(-0.36, 0.44, -0.02), P3(0.36, 0.44, -0.02), 0.014, D), box(0.14, 0.05, 0.07, 0, 0.45, 0, 0, 0, 0, K),
       tube(P3(-0.1, 0.44, -0.02), P3(0, 0.56, -0.03), 0.008, A), tube(P3(0.1, 0.44, -0.02), P3(0, 0.56, -0.03), 0.008, A)];
-    for (const sx of [1, -1]) hb.push(cyl(0.02, 0.13, sx * 0.33, 0.44, -0.02, 0, 0, Math.PI / 2, K), tube(P3(sx * 0.4, 0.44, -0.02), P3(sx * 0.41, 0.5, 0.0), 0.012, D), box(0.13, 0.07, 0.012, sx * 0.35, 0.45, 0.075, 0, sx * -0.35, 0, K), box(0.13, 0.012, 0.014, sx * 0.35, 0.487, 0.075, 0, sx * -0.35, 0, A), box(0.04, 0.02, 0.07, sx * 0.25, 0.46, 0.03, 0, 0, 0, K));
+    for (const sx of [1, -1]) hb.push(cyl(0.02, 0.13, sx * 0.33, 0.44, -0.02, 0, 0, Math.PI / 2, K), tube(P3(sx * 0.4, 0.44, -0.02), P3(sx * 0.41, 0.5, 0.0), 0.012, D), box(0.13, 0.07, 0.012, sx * 0.35, 0.45, 0.075, 0, sx * -0.35, 0, K), box(0.15, 0.09, 0.03, sx * 0.36, 0.45, 0.06, 0, sx * -0.35, 0, K), box(0.04, 0.02, 0.07, sx * 0.25, 0.46, 0.03, 0, 0, 0, K));
     add(hb, plastic, this.barYaw);
     this.gripL = new THREE.Object3D(); this.gripL.position.set(0.33, 0.44, -0.02); this.gripR = new THREE.Object3D(); this.gripR.position.set(-0.33, 0.44, -0.02); this.barYaw.add(this.gripL, this.gripR);
 
     // ---- skis: lofted with a rocker, keel, raised tip and a loop handle ----
     const skiSt = [[-0.52, 0.06, 0.05], [-0.42, 0.085, 0.012], [0.2, 0.09, 0], [0.42, 0.09, 0.02], [0.56, 0.085, 0.075], [0.67, 0.07, 0.17], [0.73, 0.045, 0.25]].map(([z, w, y]) => ({ z, p: [[0, y - 0.022, K], [w * 0.25, y - 0.022, K], [w * 0.3, y, K], [w, y, K], [w, y + 0.022, D], [w * 0.5, y + 0.03, D], [0, y + 0.034, D]] }));
-    const skiParts = [part(loft(skiSt)), box(0.06, 0.2, 0.09, 0, 0.13, 0, 0, 0, 0, A), box(0.09, 0.05, 0.16, 0, 0.05, 0, 0, 0, 0, D)];
-    for (let k = 0; k <= 5; k++) { const a0 = k / 6 * Math.PI, a1 = (k + 1) / 6 * Math.PI; skiParts.push(tube(P3(0, 0.05 + Math.sin(a0) * 0.13, 0.36 + (1 - Math.cos(a0)) * 0.16), P3(0, 0.05 + Math.sin(a1) * 0.13 + (k === 5 ? 0.12 : 0), 0.36 + (1 - Math.cos(a1)) * 0.16 + (k === 5 ? 0.02 : 0)), 0.011, A, 6)); }
+    const skiParts = [part(loft(skiSt)), box(0.06, 0.2, 0.09, 0, 0.13, 0, 0, 0, 0, SILVER), box(0.09, 0.05, 0.16, 0, 0.05, 0, 0, 0, 0, D)];
+    for (let k = 0; k <= 5; k++) { const a0 = k / 6 * Math.PI, a1 = (k + 1) / 6 * Math.PI; skiParts.push(tube(P3(0, 0.05 + Math.sin(a0) * 0.13, 0.36 + (1 - Math.cos(a0)) * 0.16), P3(0, 0.05 + Math.sin(a1) * 0.13 + (k === 5 ? 0.12 : 0), 0.36 + (1 - Math.cos(a1)) * 0.16 + (k === 5 ? 0.02 : 0)), 0.011, K, 6)); }
     this.skis = [0, 1].map(() => { const g = new THREE.Group(); add(skiParts, plastic, g); this.root.add(g); return g; });
     // suspension links: unit cylinders stretched between two points each frame
     const linkG = new THREE.CylinderGeometry(1, 1, 1, 8); linkG.translate(0, 0.5, 0);
     linkG.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(linkG.attributes.position.count * 3).fill(1), 3));
-    const tints = { d: mk(0.4, 0.6, { tint: 0x2a2c31 }), a: mk(0.4, 0, { tint: 0xff3a0d, coat: 1 }), s: mk(0.3, 1, { tint: 0xc9ced3 }) };
+    const tints = { d: mk(0.35, 1, { tint: 0xd0d4d8, dust: 0.2 }), a: mk(0.4, 0.3, { tint: 0x1c55c8, coat: 1, dust: 0.1 }), s: mk(0.3, 1, { tint: 0xc9ced3 }) };
     const link = (k) => { const m = new THREE.Mesh(linkG, tints[k]); m.layers.enable(1); this.root.add(m); return m; };
     // per side: lower arm x2, upper arm x2, shock body, spring
     this.arms = [0, 1].map(() => [link('d'), link('d'), link('d'), link('d'), link('s'), link('a')]);

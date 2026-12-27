@@ -1,0 +1,334 @@
+// Pudersnö: game loop, input, camera, HUD. Rendering and simulation live in the other modules.
+import * as THREE from './three.module.min.js';
+import { U } from './gfx.js';
+import { generateHeights, Terrain, heightAt, normalAt } from './terrain.js';
+import { axisX, floorY, WIND, powderAt } from './heightfn.js';
+import { Sky } from './sky.js';
+import { Trees } from './trees.js';
+import { Shadows } from './shadows.js';
+import { Sled, DT } from './physics.js';
+import { SledModel } from './sledmodel.js';
+import { Tracks, Particles, Flakes, emitSled, emitAmbient, emitTree } from './fx.js';
+import { Post } from './post.js';
+import { Audio } from './audio.js';
+import { clamp, lerp, damp, sm } from './util.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search), TEST = params.has('test');
+const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+document.body.classList.toggle('touch', touch);
+
+// ---------------------------------------------------------------- settings
+const store = { get(k, d) { try { const v = localStorage.getItem('pudersno.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('pudersno.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
+const TIERS = {
+  low: { tier: 0, scale: 0.7, clipN: 96, shRes: 1024, shTaps: 6, shFar: 200, shEvery: [1, 2, 4], ao: false, fxaa: false, skyW: 256, particles: 1800, partScale: 0.5, flakes: 1200, trackRes: 1024, treeSpacing: 13, treeHi: 150, treeFar: 1300 },
+  med: { tier: 1, scale: 0.8, clipN: 96, shRes: 1024, shTaps: 8, shFar: 260, shEvery: [1, 2, 3], ao: true, fxaa: true, skyW: 256, particles: 3200, partScale: 0.75, flakes: 2200, trackRes: 1024, treeSpacing: 12, treeHi: 210, treeFar: 1900 },
+  high: { tier: 2, scale: 1, clipN: 128, shRes: 2048, shTaps: 16, shFar: 340, shEvery: [1, 1, 2], ao: true, fxaa: true, skyW: 512, particles: 6000, partScale: 1, flakes: 4000, trackRes: 2048, treeSpacing: 11, treeHi: 300, treeFar: 2600 },
+};
+const qName = params.get('q') || store.get('q', 'auto'), qPick = TIERS[qName] ? qName : (touch ? 'med' : 'high');
+const Q = { ...TIERS[qPick], name: qPick, dpr: Math.min(window.devicePixelRatio || 1, touch ? 2 : 1.5), dyn: 1 };
+
+// ---------------------------------------------------------------- renderer
+const canvas = $('gl');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false, stencil: false }); }
+catch (e) { $('bootMsg').textContent = 'Webbläsaren saknar WebGL 2'; throw e; }
+if (!renderer.capabilities.isWebGL2) { $('bootMsg').textContent = 'Webbläsaren saknar WebGL 2'; throw new Error('no webgl2'); }
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.setPixelRatio(1);
+renderer.getContext().getExtension('EXT_color_buffer_float'); renderer.getContext().getExtension('EXT_color_buffer_half_float');
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.35, 42000);
+const VIEW = { w: 1, h: 1, rot: false };
+
+let terrain, sky, trees, shadows, tracks, parts, flakes, post, model;
+const sled = new Sled(), audio = new Audio();
+const spawn = { x: axisX(1900), z: 1900 };
+// How clear the path to the key light is from a point on the snow (same march as the mountain shadow map).
+function sunClear(x, z) {
+  const L = U.uSunDir.value, lh = Math.hypot(L.x, L.z) || 1e-4, dx = L.x / lh, dz = L.z / lh, te = L.y / lh, h0 = heightAt(x, z) + 2.5; let t = 14, sh = 1;
+  for (let i = 0; i < 46 && sh > 0; i++) { sh = Math.min(sh, (h0 + t * te - heightAt(x + dx * t, z + dz * t)) / (t * 0.022) + 0.3); t = t * 1.11 + 4; }
+  return sh;
+}
+function pickSpawn() {
+  let best = -1;
+  for (let z = 1700; z < 6500; z += 70) for (let o = -240; o <= 240; o += 60) {
+    const x = axisX(z) + o; if (sunClear(x, z) < 1) continue;
+    let s = 0; for (let d = 30; d < 400; d += 40) s += sunClear(x + U.uSunDir.value.x * d, z + U.uSunDir.value.z * d) >= 1 ? 1 : 0;
+    s -= Math.abs(heightAt(x + 6, z) - heightAt(x - 6, z)) + Math.abs(heightAt(x, z + 6) - heightAt(x, z - 6)) + (z - 1700) / 2500 + Math.max(0, powderAt(x, z) - 0.6) * 12;
+    if (s > best) { best = s; spawn.x = x; spawn.z = z; }
+  }
+}
+let state = 'boot', time = 0, acc = 0, frameNo = 0, timeSpeed = 1, camMode = store.get('cam', 0), shake = 0, hi = 0, bestAir = 0;
+const windV = new THREE.Vector3(WIND[0] * 2.2, 0, WIND[1] * 2.2);
+
+async function boot() {
+  const bar = $('bootBar');
+  await generateHeights((p) => { bar.style.transform = `scaleX(${0.05 + p * 0.75})`; });
+  $('bootMsg').textContent = 'Lägger snö'; await new Promise((r) => setTimeout(r, 30));
+  terrain = new Terrain(renderer, Q);
+  sky = new Sky(renderer, Q); sky.setTime(0, true); pickSpawn();
+  bar.style.transform = 'scaleX(0.86)'; $('bootMsg').textContent = 'Planterar gran'; await new Promise((r) => setTimeout(r, 30));
+  trees = new Trees(Q, terrain.detail, spawn); terrain.setForest(trees.forestTex);
+  shadows = new Shadows(renderer, Q);
+  tracks = new Tracks(renderer, Q, terrain);
+  parts = new Particles(Q, terrain.detail); flakes = new Flakes(Q, parts.premult);
+  post = new Post(renderer, Q);
+  model = new SledModel(Q);
+  scene.add(terrain.group, trees.group, sky.dome, model.root, parts.mesh, flakes.mesh);
+  sled.place(spawn.x, spawn.z, 0);
+  camPos.copy(sled.pos).add(new THREE.Vector3(0, 3, -8)); camDir.set(0, 0, 1);
+  resize(); addEventListener('resize', resize); if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+  terrain.updateShadow(true);
+  bar.style.transform = 'scaleX(1)';
+  // one warm-up frame compiles the shaders behind the loading screen
+  step(1 / 60); render();
+  $('boot').classList.add('done'); setUI('menu'); state = 'menu';
+  if (!TEST) requestAnimationFrame(loop);
+}
+
+// ---------------------------------------------------------------- input
+const keys = {}, inp = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 }, tz = { gas: null, brake: null }, gyro = { asked: false, live: false, last: 0, steer: 0, pitch: 0, p0: null };
+let padPrev = {};
+addEventListener('keydown', (e) => {
+  if (e.repeat) return; keys[e.code] = true;
+  if (state === 'boot') return;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Enter' && state !== 'play') start();
+  else if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'play') pause(); else if (state === 'pause') start(); }
+  else if (state === 'play') {
+    if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleMute(); else if (e.code === 'KeyH') toast('W gas · S broms/back · A D styr · Q E luta · Mellanslag vikt bak · X vikt fram', 5);
+  }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+function onTilt(e) {
+  if (e.beta === null || e.gamma === null) return;
+  const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180, ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b);
+  gyro.live = true; gyro.last = performance.now();
+  const lean = Math.atan2(Math.cos(b) * Math.cos(g), Math.hypot(ux, uy)) * 180 / Math.PI; if (gyro.p0 === null) gyro.p0 = lean;
+  const dp = gyro.p0 - lean; gyro.pitch = Math.abs(dp) < 7 ? 0 : Math.sign(dp) * Math.min(1, (Math.abs(dp) - 7) / 16);
+  if (Math.hypot(ux, uy) < 0.3) return;
+  const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+  const neutral = VIEW.rot ? -90 : ang === 90 ? -90 : (ang === 270 || ang === -90) ? 90 : ang === 180 ? 180 : 0;
+  let d = Math.atan2(-ux, uy) * 180 / Math.PI - neutral; d = ((d + 540) % 360) - 180;
+  const a = Math.abs(d) < 1.5 ? 0 : (Math.abs(d) - 1.5) / 24;
+  gyro.steer = Math.sign(d) * Math.min(1.6, a) * (store.get('invS', false) ? -1 : 1);
+}
+function enableTilt() {
+  if (gyro.asked || !window.DeviceOrientationEvent) return; gyro.asked = true;
+  const go = () => addEventListener('deviceorientation', onTilt);
+  try { if (typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().then((r) => { if (r === 'granted') go(); }).catch(() => {}); else go(); } catch (e) { /* blocked */ }
+}
+function setupTouch() {
+  for (const z of document.querySelectorAll('#touch .zone')) {
+    const k = z.dataset.k, px = (e) => (VIEW.rot ? e.clientY : e.clientX), py = (e) => (VIEW.rot ? -e.clientX : e.clientY);
+    z.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); try { z.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } tz[k] = { id: e.pointerId, x: px(e), y: py(e), dx: 0, dy: 0 }; z.classList.add('dn'); });
+    z.addEventListener('pointermove', (e) => { const t = tz[k]; if (t && t.id === e.pointerId) { t.dx = clamp((px(e) - t.x) / 70, -1, 1); const dy = (t.y - py(e)) / 60; t.dy = Math.abs(dy) < 0.3 ? 0 : clamp(dy, -1, 1); } });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(ev, (e) => { if (tz[k] && tz[k].id === e.pointerId) { tz[k] = null; z.classList.remove('dn'); } });
+  }
+  const tap = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); audio.init(); fn(); });
+  tap('bCam', nextCam); tap('bTime', () => { timeSkip = 6; }); tap('bReset', reset); tap('bPause', pause); tap('bMute', toggleMute);
+  tap('play', start); tap('resume', start);
+  $('quality').value = qName in TIERS ? qName : 'auto';
+  $('quality').addEventListener('change', (e) => { store.set('q', e.target.value); location.reload(); });
+}
+let timeSkip = 0;
+function readInput() {
+  const k = keys; let thr = 0, brk = 0, steer = 0, lean = 0, pitch = 0;
+  if (k.KeyW || k.ArrowUp) thr = 1; if (k.KeyS || k.ArrowDown) brk = 1;
+  if (k.KeyA || k.ArrowLeft) steer -= 1; if (k.KeyD || k.ArrowRight) steer += 1;
+  if (k.KeyQ) lean -= 1; if (k.KeyE) lean += 1;
+  if (k.Space || k.ShiftLeft) pitch += 1; if (k.KeyX || k.KeyF) pitch -= 1;
+  if (k.KeyT) timeSkip = Math.max(timeSkip, 0.1);
+  // touch: right thumb gas, left thumb brake, both together shifts the weight back
+  const g = tz.gas, b = tz.brake;
+  if (g || b) {
+    if (g) thr = 1; if (b && !g) brk = 1; if (g && b) pitch = 1;
+    const tilt = gyro.live && performance.now() - gyro.last < 1000;
+    if (tilt) { steer = clamp(gyro.steer, -1, 1); lean = Math.sign(gyro.steer) * clamp((Math.abs(gyro.steer) - 0.75) / 0.6, 0, 1); if (Math.abs(gyro.pitch) > Math.abs(pitch)) pitch = gyro.pitch; }
+    else { steer = clamp((g ? g.dx : 0) + (b ? b.dx : 0), -1, 1); lean = Math.sign(steer) * clamp((Math.abs(steer) - 0.8) / 0.2, 0, 1); const dy = (g ? g.dy : 0); if (Math.abs(dy) > Math.abs(pitch)) pitch = -dy; }
+  } else if (touch && gyro.live && performance.now() - gyro.last < 1000) steer = clamp(gyro.steer, -1, 1);
+  // gamepad
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) {
+    if (!p || !p.connected) continue; const ax = p.axes, bt = p.buttons, dz = (v) => (Math.abs(v) < 0.14 ? 0 : (v - Math.sign(v) * 0.14) / 0.86);
+    const sx = dz(ax[0] || 0), sy = dz(ax[1] || 0), rt = bt[7] ? bt[7].value : 0, lt = bt[6] ? bt[6].value : 0;
+    if (Math.abs(sx) > Math.abs(steer)) steer = sx; if (rt > thr) thr = rt; if (lt > brk) brk = lt; if (Math.abs(sy) > Math.abs(pitch)) pitch = sy;
+    if (bt[4] && bt[4].pressed) lean -= 1; if (bt[5] && bt[5].pressed) lean += 1; const rx = dz(ax[2] || 0); if (Math.abs(rx) > Math.abs(lean)) lean = rx;
+    const edge = (i) => bt[i] && bt[i].pressed && !padPrev[i];
+    if (state === 'play') { if (edge(3)) nextCam(); if (edge(2)) reset(); if (edge(9)) pause(); } else if (edge(0) || edge(9)) start();
+    padPrev = bt.map((x) => x.pressed); break;
+  }
+  const ks = (k.KeyA || k.ArrowLeft || k.KeyD || k.ArrowRight) ? 1 : 0;
+  // keys are on/off: ease them so the bars do not snap
+  const rate = ks ? 5 : 30; inp.steer += clamp(steer - inp.steer, -rate * frameDt, rate * frameDt);
+  inp.throttle = thr; inp.brake = brk; inp.lean = clamp(lean, -1, 1); inp.pitch = clamp(pitch, -1, 1);
+}
+
+// ---------------------------------------------------------------- flow
+function setUI(name) { document.body.dataset.ui = name; }
+function start() {
+  audio.init().then(() => audio.setMuted(muted)); if (touch) { enableTilt(); goFullscreen(); gyro.p0 = null; }
+  state = 'play'; setUI('play'); lastT = performance.now();
+  if (!started) { started = true; toast(touch ? 'Höger tumme gas · vänster broms · luta telefonen för att styra' : 'W gas · A D styr · Q E luta · Mellanslag vikt bak · H hjälp', 6); }
+}
+let started = false, muted = store.get('mute', false);
+function pause() { if (state !== 'play') return; state = 'pause'; setUI('pause'); audio.setMuted(true); }
+function toggleMute() { muted = !muted; store.set('mute', muted); audio.setMuted(muted); $('bMute').classList.toggle('off', muted); toast(muted ? 'Ljud av' : 'Ljud på', 1.2); }
+function nextCam() { camMode = (camMode + 1) % 3; store.set('cam', camMode); toast(['Kamera: nära', 'Kamera: film', 'Kamera: sida'][camMode], 1.2); }
+function reset() { const yaw = Math.atan2(sled.Z.x, sled.Z.z); sled.place(sled.pos.x, sled.pos.z, yaw); for (const l of lastC) l.ok = false; toast('Uppställd', 1); }
+function goFullscreen() { try { const el = document.documentElement; const p = !document.fullscreenElement && el.requestFullscreen ? el.requestFullscreen() : null; Promise.resolve(p).catch(() => {}).then(() => { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }); } catch (e) { /* not allowed */ } }
+function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* no */ } }
+let toastT = 0;
+function toast(text, secs = 2.5) { const el = $('toast'); el.textContent = text; el.classList.add('on'); toastT = secs; }
+
+// ---------------------------------------------------------------- simulation step (one rendered frame)
+const lastC = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, ok: false }));
+const rPos = new THREE.Vector3(), rQuat = new THREE.Quaternion(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), camPos = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), look = new THREE.Vector3();
+const brushT = new Map();
+let frameDt = 1 / 60;
+function step(dt) {
+  frameDt = dt; time += dt; frameNo++;
+  readInput();
+  const playing = state === 'play';
+  const ctl = playing ? inp : IDLE;
+  acc += dt; let n = 0;
+  while (acc >= DT && n < 8) { sled.step(ctl, trees); acc -= DT; n++; }
+  if (acc > DT) acc = 0;
+  const alpha = acc / DT;
+  rPos.copy(sled.prevPos).lerp(sled.pos, alpha); rQuat.copy(sled.prevQuat).slerp(sled.quat, alpha);
+  // events from the physics
+  for (const e of sled.events) {
+    if (e.type === 'land') {
+      const k = clamp(e.vy / 9, 0.1, 1.6);
+      parts.burst(sled.pos.x, heightAt(sled.pos.x, sled.pos.z) + 0.1, sled.pos.z, Math.floor((24 + e.vy * 16) * Q.partScale), 2.5 + e.vy * 0.55, 1.2 + e.vy * 0.4, 0.5 + k * 0.35, 1.6 + k, 0.5, sled.vel);
+      tracks.stamp(sled.pos.x, sled.pos.z, sled.pos.x + sled.Z.x * 0.6, sled.pos.z + sled.Z.z * 0.6, 0.8 + k * 0.5, Math.min(0.5, 0.08 + e.vy * 0.04), 0.06 + k * 0.08, 0.2);
+      shake = Math.max(shake, k * 0.5); audio.thud(k); buzz(Math.round(30 + 60 * k));
+      if (e.air > 0.7) { bestAir = Math.max(bestAir, e.air); toast(`LUFT ${e.air.toFixed(1).replace('.', ',')} s · ${Math.round(e.dist)} m`, 2.2); }
+    } else if (e.type === 'tree') {
+      emitTree(parts, trees, e.id, clamp(e.v / 10, 0.2, 1)); shake = Math.max(shake, clamp(e.v / 14, 0.1, 0.6)); audio.thud(clamp(e.v / 10, 0.2, 1)); buzz(80);
+    } else if (e.type === 'brush') {
+      if ((brushT.get(e.id) || -9) < time - 3) { brushT.set(e.id, time); emitTree(parts, trees, e.id, 0.25); }
+    } else if (e.type === 'rock') { audio.thud(0.35); buzz(25); }
+    else if (e.type === 'flip') { reset(); toast('Upp igen', 1.4); }
+  }
+  sled.events.length = 0;
+  model.root.position.copy(rPos); model.root.quaternion.copy(rQuat);
+  model.update(sled, dt, ctl);
+  // tracks: two ski grooves and the trench of the track
+  tracks.center(sled.pos.x, sled.pos.z);
+  for (let i = 0; i < 4; i++) {
+    const L = lastC[i]; let x, z, on, w, depth, soft;
+    if (i < 2) { const c = sled.c[i]; x = c.p.x; z = c.p.z; on = c.on; w = 0.14; depth = c.sink + 0.03; soft = 0.35; }
+    else if (i === 2) { const a = sled.c[2], b = sled.c[3]; on = a.on || b.on; x = (a.p.x + b.p.x) / 2; z = (a.p.z + b.p.z) / 2; w = 0.25; depth = (a.sink + b.sink) / 2 + sled.dig + 0.05; soft = 0.6; }
+    else { on = sled.hull > 200 || (sled.c[2].on && sled.c[2].sink > 0.3); x = sled.pos.x + sled.Z.x * 0.3; z = sled.pos.z + sled.Z.z * 0.3; w = 0.46; depth = clamp((sled.c[2].sink + sled.c[0].sink) * 0.45, 0, 0.4); soft = 0.3; }
+    if (on) { if (L.ok && Math.hypot(x - L.x, z - L.z) < 4) tracks.stamp(L.x, L.z, x, z, w, depth, depth * 0.3 + 0.015, soft); L.x = x; L.z = z; }
+    L.ok = on;
+  }
+  tracks.flush();
+  // particles
+  if (playing || state === 'menu') emitSled(parts, sled, dt, Q);
+  camera.getWorldDirection(tmp); tmp.y = 0; tmp.normalize();
+  emitAmbient(parts, camera.position, tmp, dt, Q, 0.6 + 0.4 * Math.sin(time * 0.13));
+  parts.update(dt, windV);
+  updateCamera(dt);
+  // light
+  const fast = timeSkip > 0 ? 70 : 1; if (timeSkip > 0) timeSkip -= dt;
+  sky.update(dt, (state === 'pause' ? 0 : timeSpeed) * fast);
+  U.uTime.value = time;
+  // headlight
+  const lampOn = sky.elev < 2.5;
+  tmp.copy(model.headlight).applyQuaternion(rQuat).add(rPos); U.uHeadPos.value.copy(tmp);
+  tmp2.set(0, -0.1, 1).normalize().applyQuaternion(rQuat); U.uHeadDir.value.copy(tmp2);
+  const hk = lampOn ? sm(2.5, -3, sky.elev) : 0; U.uHeadCol.value.set(0.42 * hk, 0.4 * hk, 0.36 * hk);
+  model.lampMat.uniforms.uEmis.value = 6 + 30 * hk;
+  U.uSledInv.value.compose(rPos, rQuat, tmp.set(1, 1, 1)).invert();
+  // HUD
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
+  if (playing) {
+    const rel = sled.pos.y - floorY(sled.pos.z); if (sled.grounded && rel > hi + 12) { hi = rel; if (hi > 120) toast(`HIGHMARK ${Math.round(hi)} m`, 2); }
+    if (sled.stuckT > 1.3 && toastT <= 0.3) toast(touch ? 'FAST · gunga loss: luta vänster–höger, eller backa' : 'FAST · gunga loss med Q och E, eller backa med S', 1.2);
+  }
+  hud();
+  audio.update({ rpm: sled.rpm + (sled.rpm < 1700 ? Math.sin(time * 9) * 40 : 0), thr: playing ? sled.throttle : 0, load: clamp(sled.thrust / 2600, 0, 1), vt: sled.vt, speed: sled.speed, slip: sled.slip, ground: sled.grounded });
+}
+const IDLE = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 };
+
+let hudSpeed = -1, hudPhase = '', hudRpm = -1;
+function hud() {
+  const v = Math.round(sled.speed * 3.6); if (v !== hudSpeed) { hudSpeed = v; $('speed').textContent = v; }
+  const r = Math.round(clamp((sled.rpm - 1000) / 7600, 0, 1) * 50) / 50; if (r !== hudRpm) { hudRpm = r; $('rpm').style.transform = `scaleX(${r})`; $('rpm').classList.toggle('hot', sled.rpm > 7900); }
+  if (sky.phase !== hudPhase) { hudPhase = sky.phase; $('phase').textContent = hudPhase; }
+  if (frameNo % 20 === 0) $('alt').textContent = `${Math.round(sled.pos.y)} m ö.h.` + (hi > 60 ? ` · highmark ${Math.round(hi)} m` : '');
+}
+
+// ---------------------------------------------------------------- camera
+const CAMS = [{ d: 5.6, h: 2.0, la: 2.6 }, { d: 9.5, h: 3.1, la: 4 }, { d: 7, h: 1.5, la: 1.5 }];
+function updateCamera(dt) {
+  const sp = sled.speed, C = CAMS[camMode], Z = sled.Z;
+  tmp.set(Z.x, 0, Z.z); if (tmp.lengthSq() < 1e-4) tmp.set(0, 0, 1); tmp.normalize();
+  if (sp > 2) { const k = sm(2, 12, sp) * 0.65; tmp.multiplyScalar(1 - k).addScaledVector(tmp2.set(sled.vel.x, 0, sled.vel.z).normalize(), k).normalize(); }
+  const kd = state === 'menu' ? 0.6 : 3.2; camDir.lerp(tmp, 1 - Math.exp(-kd * dt)).normalize();
+  if (state === 'menu') { const a = time * 0.12; tmp.set(Math.sin(a), 0, Math.cos(a)); camDir.copy(tmp); }
+  const dist = C.d + sp * 0.05 + (sled.air > 0.2 ? 1.2 : 0);
+  if (camMode === 2 && state !== 'menu') { tmp2.set(camDir.z, 0, -camDir.x); tmp.copy(rPos).addScaledVector(tmp2, C.d).addScaledVector(camDir, 2.5 + sp * 0.1); tmp.y += C.h; }
+  else { tmp.copy(rPos).addScaledVector(camDir, -dist); tmp.y += C.h + (state === 'menu' ? 0.4 : 0); }
+  const kp = 1 - Math.exp(-7 * dt), ky = 1 - Math.exp(-4.5 * dt);
+  camPos.x += (tmp.x - camPos.x) * kp; camPos.z += (tmp.z - camPos.z) * kp; camPos.y += (tmp.y - camPos.y) * ky;
+  if (camPos.distanceTo(rPos) > 60) camPos.copy(tmp);
+  const minY = heightAt(camPos.x, camPos.z) + 0.85; if (camPos.y < minY) camPos.y = minY;
+  look.copy(rPos).addScaledVector(camDir, C.la + sp * 0.1); look.y += 0.85;
+  shake = Math.max(0, shake - dt * 1.8);
+  const eng = state === 'play' ? 0.004 * sled.throttle + shake * 0.11 : 0;
+  camera.position.copy(camPos); camera.position.x += (Math.random() - 0.5) * eng; camera.position.y += (Math.random() - 0.5) * eng;
+  camera.up.set(0, 1, 0); camera.lookAt(look);
+  camera.rotateZ(-sled.roll * 0.12 * (state === 'play' ? 1 : 0) + inp.steer * -0.02);
+  const fov = 60 + 15 * sm(6, 32, sp); if (Math.abs(fov - camera.fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
+  camera.updateMatrixWorld(true);
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  if (!VIEW.w) return;
+  camera.getWorldDirection(tmp);
+  terrain.update(camera.position.x, camera.position.z, tmp.x, tmp.z);
+  terrain.updateShadow(false);
+  if (frameNo % 12 === 1) trees.updateLOD(camera.position.x, camera.position.z);
+  sky.dome.visible = false; parts.mesh.visible = false; flakes.mesh.visible = false; terrain.group.visible = false;
+  shadows.update(scene, camera, U.uSunDir.value);
+  if (U.uHeadCol.value.x > 0) shadows.updateHead(scene, U.uHeadPos.value, U.uHeadDir.value);
+  sky.dome.visible = true; parts.mesh.visible = true; flakes.mesh.visible = true; terrain.group.visible = true;
+  terrain.shared.uGlitter.value = sky.keyIsMoon ? 0.5 : 1;
+  flakes.u.uPx.value = post.h / (2 * Math.tan(camera.fov * Math.PI / 360));
+  renderer.setRenderTarget(post.scene); renderer.setClearColor(0x000000, 0); renderer.clear();
+  renderer.render(scene, camera);
+  post.finish(camera, sky, null);
+}
+function fullH() { return window.visualViewport ? visualViewport.height : innerHeight; }
+function resize() {
+  const H = fullH(), b = document.body, rot = touch && H > innerWidth * 1.05, w = rot ? H : innerWidth, h = rot ? innerWidth : H;
+  VIEW.w = w; VIEW.h = h; VIEW.rot = rot; b.classList.toggle('rot', rot); b.style.width = rot ? w + 'px' : ''; b.style.height = rot ? h + 'px' : '';
+  const pr = Q.dpr * Q.scale * Q.dyn, pw = Math.round(w * pr), ph = Math.round(h * pr);
+  renderer.setSize(pw, ph, false); if (post) post.setSize(pw, ph);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (shadows) shadows.fit(camera.aspect, 76);
+}
+
+let lastT = 0, ema = 16, slow = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const raw = now - lastT; lastT = now; if (raw > 500 || raw <= 0) return;
+  const dt = Math.min(raw / 1000, 1 / 20);
+  step(dt); render();
+  // hold the frame rate by trading resolution
+  ema += (raw - ema) * 0.05;
+  if (frameNo % 45 === 0 && state === 'play') {
+    if (ema > 21 && Q.dyn > 0.56) { Q.dyn = Math.max(0.55, Q.dyn - 0.1); resize(); }
+    else if (ema > 30 && Q.dyn <= 0.56 && Q.tier > 0 && ++slow === 4) toast('Hackar det? Välj lägre grafik i pausmenyn', 4); else if (ema < 14.5 && Q.dyn < 1) { Q.dyn = Math.min(1, Q.dyn + 0.05); resize(); }
+  }
+}
+
+addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+setupTouch();
+window.__ps = { THREE, sled, inp, keys, Q, U, step, render, renderer, camera, scene, audio, get sky() { return sky; }, get terrain() { return terrain; }, get trees() { return trees; }, get parts() { return parts; }, get post() { return post; }, get tracks() { return tracks; }, get model() { return model; },
+  start, state: () => state, setTime: (t) => { sky.setTime(t, true); for (let i = 0; i < 3; i++) terrain.updateShadow(true); }, setCam: (m) => { camMode = m; }, sim(secs, input) { state = 'play'; for (let t = 0; t < secs; t += 1 / 60) { Object.assign(keys, input || {}); step(1 / 60); } }, ready: false };
+boot().then(() => { window.__ps.ready = true; }).catch((e) => { console.error(e); $('bootMsg').textContent = 'Något gick fel: ' + e.message; });

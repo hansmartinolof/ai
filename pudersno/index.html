@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pudersnö">
+<meta name="theme-color" content="#0a101c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Pudersnö</title>
+<meta name="description" content="Pudersnö är ett 3D-snöskoterspel i webbläsaren: friåkning i lössnö i en fjälldal, från gyllene timmen till norrsken.">
+<style>
+:root{
+  --night:#0a101c; --ice:#f2f5fa; --dim:rgba(242,245,250,.64); --gold:#ffbf7a; --coral:#ff4a1c; --line:rgba(242,245,250,.2);
+  --display:"Avenir Next Condensed","Barlow Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif; --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --sl:env(safe-area-inset-left,0px); --sr:env(safe-area-inset-right,0px); --sb:env(safe-area-inset-bottom,0px);
+  color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--night);color:var(--ice);font-family:var(--body);-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+body.rot{position:fixed;top:0;left:100%;transform-origin:0 0;transform:rotate(90deg)}
+canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.layer{position:absolute;inset:0;display:none;pointer-events:none}
+.layer>*{pointer-events:auto}
+.sh{text-shadow:0 1px 14px rgba(5,10,25,.55)}
+
+#boot{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(#0a101c,#16233c 70%,#3a3550);z-index:50;transition:opacity .9s}
+#boot.done{opacity:0;pointer-events:none}
+#boot b,.title{font-family:var(--display);font-weight:700;letter-spacing:.2em;font-size:clamp(40px,9vw,104px);line-height:1}
+#boot .track{width:min(320px,60vw);height:2px;background:var(--line);overflow:hidden}
+#bootBar{height:100%;background:var(--gold);transform-origin:0 50%;transform:scaleX(.03);transition:transform .25s}
+#bootMsg{font-size:12px;letter-spacing:.28em;text-transform:uppercase;color:var(--dim)}
+
+/* HUD: small, at the edges, the picture owns the screen */
+body[data-ui=play] #hud{display:block}
+#gauge{position:absolute;right:calc(22px + var(--sr));bottom:calc(18px + var(--sb));text-align:right}
+#speed{font-family:var(--display);font-weight:700;font-size:clamp(44px,7vw,84px);line-height:.9;font-variant-numeric:tabular-nums}
+#gauge small{font-size:11px;letter-spacing:.24em;color:var(--dim);text-transform:uppercase}
+#rpmWrap{width:clamp(120px,16vw,190px);height:3px;background:var(--line);margin:8px 0 0 auto}
+#rpm{height:100%;background:var(--ice);transform-origin:0 50%;transform:scaleX(0)}
+#rpm.hot{background:var(--coral)}
+#info{position:absolute;left:calc(22px + var(--sl));top:18px}
+#phase{font-family:var(--display);font-weight:600;font-size:clamp(16px,2.2vw,22px);letter-spacing:.2em;text-transform:uppercase}
+#alt{font-size:12px;letter-spacing:.08em;color:var(--dim);margin-top:4px;font-variant-numeric:tabular-nums}
+#toast{position:absolute;left:50%;top:15%;transform:translate(-50%,6px);font-family:var(--display);font-weight:600;font-size:clamp(16px,2.6vw,26px);letter-spacing:.14em;text-align:center;opacity:0;transition:opacity .35s,transform .35s;max-width:86%;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#tools{position:absolute;right:calc(14px + var(--sr));top:12px;display:flex;gap:6px}
+#tools button{width:42px;height:42px;border-radius:50%;background:rgba(10,16,28,.34);display:grid;place-items:center}
+#tools svg{width:20px;height:20px;fill:none;stroke:var(--ice);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#tools button.off{opacity:.45}
+body:not(.touch) #tools{opacity:.0;transition:opacity .3s} body:not(.touch) #tools:hover{opacity:1}
+#touch{display:none}
+body.touch[data-ui=play] #touch{display:block}
+.zone{position:absolute;top:64px;bottom:0;width:50%}
+.zone[data-k=brake]{left:0}.zone[data-k=gas]{right:0}
+.zone i{position:absolute;bottom:calc(20px + var(--sb));font-style:normal;font-size:11px;letter-spacing:.24em;color:var(--dim);opacity:.55;transition:opacity .2s,color .2s}
+.zone[data-k=brake] i{left:calc(24px + var(--sl))}.zone[data-k=gas] i{right:calc(24px + var(--sr));bottom:calc(112px + var(--sb))}
+.zone.dn i{opacity:1;color:var(--gold)}
+
+/* menu */
+body[data-ui=menu] #menu,body[data-ui=pause] #menu{display:flex}
+#menu{flex-direction:column;justify-content:flex-end;padding:0 calc(6vw + var(--sr)) calc(7vh + var(--sb)) calc(6vw + var(--sl));background:linear-gradient(to top,rgba(8,12,24,.78),rgba(8,12,24,0) 62%)}
+#menu .title{letter-spacing:.18em}
+#menu p.lead{margin-top:10px;font-size:clamp(14px,1.7vw,17px);color:var(--dim);max-width:46ch;line-height:1.5}
+#menu .row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 26px;margin-top:22px}
+.go{font-family:var(--display);font-weight:700;font-size:clamp(18px,2.4vw,24px);letter-spacing:.24em;padding:14px 38px 14px 42px;background:var(--coral);color:#fff;border-radius:2px}
+.go:hover{background:#ff6233}
+body[data-ui=menu] #resume,body[data-ui=pause] #play{display:none}
+#menu label{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+#menu select{margin-left:8px;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:rgba(10,16,28,.5);letter-spacing:.06em}
+#keys{margin-top:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,max-content));gap:6px 26px;font-size:13px;color:var(--dim)}
+#keys b{color:var(--ice);font-weight:600;margin-right:6px}
+body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
+@media (max-height:430px){#keys{display:none}#menu p.lead{display:none}}
+</style>
+</head>
+<body data-ui="boot">
+<canvas id="gl"></canvas>
+
+<div id="hud" class="layer">
+  <div id="info" class="sh"><div id="phase"></div><div id="alt"></div></div>
+  <div id="toast" class="sh" role="status" aria-live="polite"></div>
+  <div id="gauge" class="sh"><div id="speed">0</div><small>km/h</small><div id="rpmWrap"><div id="rpm"></div></div></div>
+  <div id="touch">
+    <div class="zone" data-k="brake"><i>BROMS · BACK</i></div>
+    <div class="zone" data-k="gas"><i>GAS</i></div>
+  </div>
+  <div id="tools">
+    <button id="bTime" aria-label="Spola tiden framåt" title="Spola tiden (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg></button>
+    <button id="bCam" aria-label="Byt kamera" title="Kamera (C)"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/></svg></button>
+    <button id="bReset" aria-label="Ställ upp skotern" title="Ställ upp (R)"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg></button>
+    <button id="bMute" aria-label="Ljud av och på" title="Ljud (M)"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button id="bPause" aria-label="Paus" title="Paus (P)"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
+  </div>
+</div>
+
+<div id="menu" class="layer">
+  <h1 class="title sh">PUDERSNÖ</h1>
+  <p class="lead sh">Orörd lössnö, låg sol och en tvåtaktare. Håll farten uppe så flyter skotern. Släpper du gasen i det djupa sitter du fast.</p>
+  <div class="row">
+    <button id="play" class="go">KÖR</button><button id="resume" class="go">FORTSÄTT</button>
+    <label>Grafik<select id="quality"><option value="auto">Auto</option><option value="low">Låg</option><option value="med">Medel</option><option value="high">Hög</option></select></label>
+  </div>
+  <div id="keys">
+    <span class="kb"><b>W / ↑</b>gas</span><span class="kb"><b>S / ↓</b>broms, back</span><span class="kb"><b>A D / ← →</b>styr</span><span class="kb"><b>Q E</b>luta hårt, gunga loss</span>
+    <span class="kb"><b>Mellanslag</b>vikt bak, nos upp</span><span class="kb"><b>X</b>vikt fram, nos ner</span><span class="kb"><b>C</b>kamera</span><span class="kb"><b>T</b>spola tiden</span><span class="kb"><b>R</b>ställ upp</span>
+    <span class="tc"><b>Höger tumme</b>gas</span><span class="tc"><b>Vänster tumme</b>broms, back</span><span class="tc"><b>Luta telefonen</b>styr, luta långt för att carva</span><span class="tc"><b>Båda tummarna</b>vikt bak</span>
+  </div>
+</div>
+
+<div id="boot"><b>PUDERSNÖ</b><div class="track"><div id="bootBar"></div></div><span id="bootMsg">Formar fjället</span></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

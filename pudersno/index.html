@@ -40,6 +40,11 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-
 
 /* HUD: small, at the edges, the picture owns the screen */
 body[data-ui=play] #hud{display:block}
+#bars{position:absolute;left:50%;bottom:calc(14px + var(--sb));transform:translateX(-50%);text-align:center;display:none}
+#bars small{display:block;margin-top:8px;font-size:10px;letter-spacing:.18em;opacity:.75}
+#barsLean{width:120px;height:3px;margin:0 auto;background:rgba(255,255,255,.55);border-radius:2px;position:relative;transition:background .15s}
+#barsLean.on{background:var(--gold)}
+#barsSteer{position:absolute;left:50%;top:-5px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.35)}
 #gauge{position:absolute;right:calc(22px + var(--sr));bottom:calc(18px + var(--sb));text-align:right}
 #speed{font-family:var(--display);font-weight:700;font-size:clamp(44px,7vw,84px);line-height:.9;font-variant-numeric:tabular-nums}
 #gauge small{font-size:11px;letter-spacing:.24em;color:var(--dim);text-transform:uppercase}
@@ -95,6 +100,7 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
 <div id="hud" class="layer">
   <div id="info" class="sh"><div id="score"></div><div id="phase"></div><div id="alt"></div></div>
   <div id="toast" class="sh" role="status" aria-live="polite"></div>
+  <div id="bars" class="sh" aria-hidden="true"><div id="barsLean"><i id="barsSteer"></i></div><small id="barsTxt">LUTA IN · VRID UT</small></div>
   <div id="gauge" class="sh"><div id="speed">0</div><small>km/h</small><div id="rpmWrap"><div id="rpm"></div></div></div>
   <div id="help" role="dialog" aria-label="Hjälp"><h2>Så kör du</h2><div id="helpKeys"></div><p>Håll farten uppe så flyter skotern. Stannar du i djup snö gräver mattan ner sig: gunga då vänster–höger eller backa. Poängen växer så länge åket håller: mer i brant terräng, nära träd och i luften. Fast, vurpa, träd i fart eller vatten avslutar åket. Blank is bär. Mörkt vatten och sprucken is nära det bär bara om du håller över 40 km/h, annars sjunker du.</p></div>
   <div id="touch">
@@ -116,6 +122,7 @@ body.touch #keys .kb,body:not(.touch) #keys .tc{display:none}
   <p class="lead sh">Orörd lössnö, låg sol och en tvåtaktare. Håll farten uppe så flyter skotern. Is bär, tunn is och öppet vatten bär bara i full fart.</p>
   <div class="row">
     <button id="play" class="go">KÖR</button><button id="resume" class="go">FORTSÄTT</button>
+    <label>Styrning<select id="ride"><option value="manual">Motstyr – luta in, vrid ut</option><option value="manualInv">Motstyr – vänd vridning</option><option value="auto">Auto – spelet lutar åt dig</option></select></label>
     <label>Grafik<select id="quality"><option value="auto">Auto</option><option value="low">Låg</option><option value="med">Medel</option><option value="high">Hög</option></select></label>
   </div>
   <div id="keys">

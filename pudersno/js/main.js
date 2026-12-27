@@ -96,7 +96,8 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------- input
-const keys = {}, inp = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 }, tz = { gas: null, brake: null }, gyro = { asked: false, live: false, last: 0, steer: 0, pitch: 0, p0: null };
+const keys = {}, inp = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 }, tz = { gas: null, brake: null }, gyro = { asked: false, live: false, last: 0, steer: 0, pitch: 0, p0: null, lean: 0, yaw: 0, up: [0, 1, 0], motion: 0, mt: 0 };
+let rideMode = store.get('ride', matchMedia('(pointer: coarse)').matches ? 'manual' : 'auto'), barsOn = null, biteOn = false; // 'auto': the game leans for you; 'manual' / 'manualInv': lean the phone in, twist the bars out
 let padPrev = {};
 addEventListener('keydown', (e) => {
   if (e.repeat) return; keys[e.code] = true;
@@ -114,7 +115,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 function onTilt(e) {
   if (e.beta === null || e.gamma === null) return;
   const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180, ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b);
-  gyro.live = true; gyro.last = performance.now();
+  gyro.live = true; gyro.last = performance.now(); gyro.up = [ux, uy, Math.cos(b) * Math.cos(g)];
   const lean = Math.atan2(Math.cos(b) * Math.cos(g), Math.hypot(ux, uy)) * 180 / Math.PI; if (gyro.p0 === null) gyro.p0 = lean;
   const dp = gyro.p0 - lean; gyro.pitch = Math.abs(dp) < 7 ? 0 : Math.sign(dp) * Math.min(1, (Math.abs(dp) - 7) / 16);
   if (Math.hypot(ux, uy) < 0.3) return;
@@ -123,11 +124,25 @@ function onTilt(e) {
   let d = Math.atan2(-ux, uy) * 180 / Math.PI - neutral; d = ((d + 540) % 360) - 180;
   const a = Math.abs(d) < 1.5 ? 0 : (Math.abs(d) - 1.5) / 24;
   gyro.steer = Math.sign(d) * Math.min(1.6, a) * (store.get('invS', false) ? -1 : 1);
+  // the same wheel-like tilt is the lean in manual riding: 26 degrees is all the way over
+  gyro.lean = Math.abs(d) < 2 ? 0 : Math.sign(d) * Math.min(1, (Math.abs(d) - 2) / 24);
+}
+// Handlebar twist: turning the phone about the vertical axis, like bars about the steering post. The rotation rate
+// about "up" is integrated; the centre is re-learned slowly whenever the sled is ridden upright, which removes drift.
+function onMotion(e) {
+  const r = e.rotationRate; if (!r || r.alpha === null) return;
+  const now = performance.now(), dt = Math.min(0.05, (now - (gyro.mt || now)) / 1000); gyro.mt = now; gyro.motion = now;
+  const u = gyro.up, w = (r.beta || 0) * u[0] + (r.gamma || 0) * u[1] + (r.alpha || 0) * u[2]; // deg/s, positive = bars to the left
+  gyro.yaw += -w * dt;
+  gyro.yaw *= Math.exp(-dt / (Math.abs(gyro.lean) < 0.15 ? 1.6 : 9));
+  gyro.yaw = clamp(gyro.yaw, -30, 30);
 }
 function enableTilt() {
   if (gyro.asked || !window.DeviceOrientationEvent) return; gyro.asked = true;
   const go = () => addEventListener('deviceorientation', onTilt);
   try { if (typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().then((r) => { if (r === 'granted') go(); }).catch(() => {}); else go(); } catch (e) { /* blocked */ }
+  const goM = () => addEventListener('devicemotion', onMotion);
+  try { if (window.DeviceMotionEvent) { if (typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().then((r) => { if (r === 'granted') goM(); }).catch(() => {}); else goM(); } } catch (e) { /* blocked */ }
 }
 function setupTouch() {
   for (const z of document.querySelectorAll('#touch .zone')) {
@@ -141,6 +156,7 @@ function setupTouch() {
   tap('play', start); tap('resume', start); tap('bHelp', () => toggleHelp()); $('help').addEventListener('click', () => toggleHelp(false));
   $('helpKeys').innerHTML = $('keys').innerHTML;
   $('quality').value = qName in TIERS ? qName : 'auto';
+  $('ride').value = rideMode; $('ride').addEventListener('change', (e) => { rideMode = e.target.value; store.set('ride', rideMode); });
   $('quality').addEventListener('change', (e) => { store.set('q', e.target.value); location.reload(); });
 }
 let timeSkip = 0, hopReq = false;
@@ -173,6 +189,11 @@ function readInput() {
   }
   const ks = (k.KeyA || k.ArrowLeft || k.KeyD || k.ArrowRight) ? 1 : 0;
   // keys are on/off: ease them so the bars do not snap
+  // manual riding: lean and bars are separate. On a phone the lean is the tilt and the bars are the twist;
+  // on a keyboard Q/E lean and A/D turn the bars.
+  const tiltNow = touch && gyro.live && performance.now() - gyro.last < 1000, twist = tiltNow && performance.now() - gyro.motion < 1000;
+  inp.manual = rideMode !== 'auto' && (touch ? twist : true);
+  if (inp.manual && touch) { const inv = rideMode === 'manualInv' ? -1 : 1; lean = gyro.lean; const y = gyro.yaw; steer = inv * Math.sign(y) * clamp((Math.abs(y) - 1.5) / 15, 0, 1); }
   const rate = ks ? 5 : 30; inp.steer += clamp(steer - inp.steer, -rate * frameDt, rate * frameDt);
   inp.throttle = thr; inp.brake = brk; inp.lean = clamp(lean, -1, 1); inp.pitch = clamp(pitch, -1, 1);
 }
@@ -287,6 +308,12 @@ const IDLE = { throttle: 0, brake: 0, steer: 0, lean: 0, pitch: 0 };
 
 let hudSpeed = -1, hudPhase = '', hudRpm = -1;
 function hud() {
+  if (barsOn !== !!inp.manual) { barsOn = !!inp.manual; $('bars').style.display = barsOn ? 'block' : 'none'; }
+  if (barsOn) {
+    $('barsLean').style.transform = `rotate(${(inp.lean * 26).toFixed(1)}deg)`; $('barsSteer').style.transform = `translateX(${(inp.steer * 52).toFixed(0)}px)`;
+    const bite = sled.counter > 0.45 && Math.abs(inp.lean) > 0.3 && sled.carve > 0.5;
+    if (bite !== biteOn) { biteOn = bite; $('barsLean').classList.toggle('on', bite); if (bite) buzz(14); }
+  }
   const v = Math.round(sled.speed * 3.6); if (v !== hudSpeed) { hudSpeed = v; $('speed').textContent = v; }
   const r = Math.round(clamp((sled.rpm - 1000) / 7600, 0, 1) * 50) / 50; if (r !== hudRpm) { hudRpm = r; $('rpm').style.transform = `scaleX(${r})`; $('rpm').classList.toggle('hot', sled.rpm > 7900); }
   if (sky.phase !== hudPhase) { hudPhase = sky.phase; $('phase').textContent = hudPhase; }

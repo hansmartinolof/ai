@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greatlife nyckeltal</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="claude:search" content="Lösenordsskyddad månadsrapport med e-handelsnyckeltal. Besökaren låser upp sidan med ett lösenord, väljer månad och jämför mot samma månad året innan eller mot månaden före. Mörk dashboard med kort, små tabeller och linjediagram. Även kallad KPI-rapport eller månadsdashboard.">
+<style>
+:root{--bg:#1f1e1c;--card:#33322e;--line:#4d4c45;--text:#f5f4ee;--mut:#b8b5a8;--good:#7cc47f;--bad:#f08c74;--s0:#6ea8fe;--s1:#e8a26b;--serif:Charter,"Bitstream Charter","Iowan Old Style",Georgia,serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+button,select,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#lock{min-height:100vh;display:grid;place-items:center;padding:24px}
+#lock form{width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 22px}
+#lock h1{font:600 24px/1.2 var(--serif);margin:0 0 6px}
+#lock p{margin:0 0 18px;color:var(--mut);font-size:14px}
+#lock label{display:block;font-size:13px;color:var(--mut);margin-bottom:6px}
+#lock input{width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+#lock input:focus,select:focus,button:focus-visible{outline:2px solid var(--s0);outline-offset:1px}
+#lock button{width:100%;margin-top:14px;padding:12px;border:0;border-radius:9px;background:var(--s0);color:#10192b;font-weight:600;cursor:pointer}
+#lock button[disabled]{opacity:.6;cursor:default}
+#err{color:var(--bad);font-size:14px;min-height:20px;margin-top:10px}
+</style>
+<main id="lock">
+  <form id="lockform" autocomplete="off">
+    <h1>Greatlife nyckeltal</h1>
+    <p>Månadsrapporten är lösenordsskyddad. Ange lösenordet du fått för att visa siffrorna.</p>
+    <label for="pw">Lösenord</label>
+    <input id="pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    <button id="go" type="submit">Lås upp</button>
+    <div id="err" role="alert"></div>
+  </form>
+</main>
+
+<style>
+#app{max-width:1080px;margin:0 auto;padding:22px 16px 40px}
+.head{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px}
+.head h1{font:600 28px/1.15 var(--serif);margin:0}
+.sub{color:var(--mut);margin-top:4px;font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ctl select{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-height:42px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{background:var(--card);border:0;padding:9px 14px;min-height:42px;cursor:pointer;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--s0);color:#10192b;font-weight:600}
+.key{display:flex;gap:16px;color:var(--mut);font-size:12.5px;margin-top:10px;flex-wrap:wrap}
+.key i{display:inline-block;width:22px;border-top:2px solid var(--s0);vertical-align:middle;margin-right:6px}
+.key i.d{border-top:2px dashed var(--s1)}
+h2.grp{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);font-weight:600;margin:24px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:760px){.grid{grid-template-columns:1fr}.head h1{font-size:24px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 14px 10px;min-width:0}
+.card h3{margin:0 0 8px;font-size:15px;font-weight:600}
+.card h3 small{color:var(--mut);font-weight:400;margin-left:4px}
+.card h3 sup{color:var(--mut);font-weight:400;font-size:11px;margin-left:2px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:11.5px;color:var(--mut);font-weight:500;text-align:right;padding:2px 0 4px 8px;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+td{text-align:right;padding:3px 0 3px 8px;white-space:nowrap}
+td:first-child{color:var(--mut);font-size:12.5px;white-space:normal}
+td.v{font:600 20px/1.2 var(--serif)}
+td.c{color:var(--mut);font-size:13.5px}
+td.d{font-size:13.5px;font-weight:600}
+.up{color:var(--good)}.dn{color:var(--bad)}.na{color:var(--mut);font-weight:400}
+svg.ch{display:block;width:100%;height:auto;margin-top:8px}
+.ch text{fill:var(--mut);font-size:10px}
+.ch .gl{stroke:var(--line);stroke-width:1}
+.ch .c0{fill:none;stroke:var(--s0);stroke-width:2}
+.ch .c1{fill:none;stroke:var(--s1);stroke-width:1.6;stroke-dasharray:4 3}
+.ch circle{fill:var(--s0)}
+.note{font-size:13px;color:var(--mut)}
+.note p{margin:0 0 7px}
+.note b{color:var(--text);font-weight:600}
+.miss{color:var(--mut);font-size:13px;margin-top:8px}
+.foot{color:var(--mut);font-size:12.5px;margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+<div id="app" hidden>
+  <div class="head">
+    <div>
+      <h1>Greatlife nyckeltal</h1>
+      <div class="sub" id="sub"></div>
+    </div>
+    <div class="ctl">
+      <label class="sub" for="month">Månad</label>
+      <select id="month"></select>
+      <div class="seg" role="group" aria-label="Jämförelse">
+        <button type="button" id="b-yoy" aria-pressed="true">YoY</button>
+        <button type="button" id="b-mom" aria-pressed="false">MoM</button>
+      </div>
+    </div>
+  </div>
+  <div class="key"><span><i></i>12 månader t.o.m. vald månad</span><span><i class="d"></i>samma månader året innan</span><span>Graferna visar ProfitMetrics-versionen</span></div>
+
+  <h2 class="grp">Intäkt och lönsamhet</h2>
+  <div class="grid" id="g1"></div>
+  <h2 class="grp">Order och kunder</h2>
+  <div class="grid" id="g2"></div>
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+const PAYLOAD = {"iter":400000,"salt":"PpsJDh91aGZgJiOGAwcL3g==","iv":"0a19ybzZqt3W70mq","ct":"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"};
+const $ = id => document.getElementById(id);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+let D = null, sel = null, mode = 'yoy';
+
+async function decrypt(pw){
+  if(!(self.crypto && crypto.subtle)) throw new Error('nocrypto');
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:b64(PAYLOAD.salt), iterations:PAYLOAD.iter, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  const buf = await crypto.subtle.decrypt({name:'AES-GCM', iv:b64(PAYLOAD.iv)}, key, b64(PAYLOAD.ct));
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+
+$('lockform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pw = $('pw').value.trim();
+  if(!pw) return;
+  $('go').disabled = true; $('err').textContent = ''; $('go').textContent = 'Låser upp…';
+  try{
+    D = await decrypt(pw);
+    $('pw').value = '';
+    $('lock').hidden = true; $('app').hidden = false;
+    start();
+  }catch(x){
+    $('err').textContent = x.message === 'nocrypto' ? 'Webbläsaren stöder inte den kryptering som krävs. Prova en annan webbläsare.' : 'Fel lösenord. Försök igen.';
+  }
+  $('go').disabled = false; $('go').textContent = 'Lås upp';
+});
+
+/* ---------- data ---------- */
+const MN = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+const MS = ['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'];
+const mLong = m => MN[+m.slice(5)-1] + ' ' + m.slice(0,4);
+const mShort = m => MS[+m.slice(5)-1] + ' ' + m.slice(2,4);
+const MTD = 'mtd';
+
+function pt(pm, fx){ return pm ? {T:pm[0],O:pm[1],GP:pm[2],AD:pm[3],RO:pm[4],F:pm[5],fT:fx[0],fGP:fx[1],fAD:fx[2]} : null; }
+function monthPt(i){ return i>=0 && i<D.months.length ? pt(D.pm[i], D.fx[i]) : null; }
+function partPt(k){ return pt(D.part[k].pm, D.part[k].fx); }
+function mtdDay(){ return +D.mtdThrough.slice(8); }
+
+function periods(){
+  const day = mtdDay();
+  if(sel === MTD){
+    const cur = {p:partPt('D26'), label:`1–${day} dec 2026`};
+    return mode==='yoy' ? {cur, cmp:{p:partPt('D25'), label:`1–${day} dec 2025`}}
+                        : {cur, cmp:{p:partPt('N26'), label:`1–${day} nov 2026`}};
+  }
+  const i = D.months.indexOf(sel), j = mode==='yoy' ? i-12 : i-1;
+  return {cur:{p:monthPt(i), label:mShort(sel)}, cmp:{p:monthPt(j), label:j>=0 ? mShort(D.months[j]) : '—'}};
+}
+
+/* 12 punkter t.o.m. vald månad och samma månader året innan (ProfitMetrics-versionen) */
+function series(){
+  const cur=[], prev=[], lab=[];
+  if(sel === MTD){
+    const n = D.months.length;
+    for(let i=n-11;i<n;i++){ cur.push(monthPt(i)); prev.push(monthPt(i-12)); lab.push(MS[+D.months[i].slice(5)-1]); }
+    cur.push(partPt('D26')); prev.push(partPt('D25')); lab.push('dec*');
+  }else{
+    const e = D.months.indexOf(sel);
+    for(let i=e-11;i<=e;i++){ cur.push(monthPt(i)); prev.push(monthPt(i-12)); lab.push(MS[+D.months[i].slice(5)-1]); }
+  }
+  return {cur, prev, lab};
+}
+
+/* ---------- nyckeltal ---------- */
+const K = {
+  rev:  {pm:p=>p.T, fx:p=>p.fT},
+  gp:   {pm:p=>p.GP/p.T*100, fx:p=>p.fGP/p.fT*100},
+  cm:   {pm:p=>(p.GP-p.AD)/p.T*100, fx:p=>(p.fGP-p.fAD)/p.fT*100},
+  aov:  {pm:p=>p.T/p.O, fx:p=>p.fT/p.O},
+  rec:  {pm:p=>p.RO/p.O*100},
+  ado:  {pm:p=>p.AD/p.O, fx:p=>p.fAD/p.O},
+};
+const nf0 = new Intl.NumberFormat('sv-SE',{maximumFractionDigits:0});
+const nf1 = new Intl.NumberFormat('sv-SE',{minimumFractionDigits:1,maximumFractionDigits:1});
+const fmt = {kr:v=>nf0.format(v), pct:v=>nf1.format(v)+' %', n:v=>nf0.format(v)};
+const sign = v => (v>0?'+':v<0?'−':'±') + nf1.format(Math.abs(v));
+
+function delta(a, b, kind, lowerBetter){
+  if(a==null || b==null || !isFinite(a) || !isFinite(b) || (kind!=='pct' && b===0)) return '<td class="d na">—</td>';
+  const d = kind==='pct' ? a-b : (a-b)/Math.abs(b)*100;
+  const good = lowerBetter ? d<0 : d>0, flat = Math.abs(d) < 0.05;
+  return `<td class="d ${flat?'na':good?'up':'dn'}">${sign(d)} ${kind==='pct'?'pe':'%'}</td>`;
+}
+function val(f, p){ try{ const v = p ? f(p) : null; return v!=null && isFinite(v) ? v : null; }catch(e){ return null; } }
+function row(name, a, b, kind, lowerBetter){
+  const f = fmt[kind];
+  return `<tr><td>${name}</td><td class="v">${a==null?'—':f(a)}</td>${delta(a,b,kind,lowerBetter)}<td class="c">${b==null?'—':f(b)}</td></tr>`;
+}
+function thead(P){ return `<thead><tr><th></th><th>${P.cur.label}</th><th>${mode==='yoy'?'YoY':'MoM'}</th><th>${P.cmp.label}</th></tr></thead>`; }
+
+function chart(f, kind){
+  const S = series(), W=520, H=135, L=44, R=18, T=8, B=20;
+  const a = S.cur.map(p=>val(f,p)), b = S.prev.map(p=>val(f,p));
+  const all = a.concat(b).filter(v=>v!=null);
+  if(!all.length) return '';
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if(hi===lo){ hi+=1; lo-=1; }
+  const pad=(hi-lo)*.12; lo-=pad; hi+=pad;
+  const x = i => L + i*(W-L-R)/(a.length-1), y = v => T + (hi-v)*(H-T-B)/(hi-lo);
+  const path = arr => { let d='', pen=false; arr.forEach((v,i)=>{ if(v==null){pen=false;return;} d += (pen?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)+' '; pen=true; }); return d; };
+  const tick = v => kind==='pct' ? nf0.format(v)+' %' : Math.abs(v)>=1e6 ? nf1.format(v/1e6)+' M' : Math.abs(v)>=1e4 ? nf0.format(v/1e3)+' t' : nf0.format(v);
+  let g='';
+  for(let k=0;k<3;k++){ const v = lo+pad + (hi-lo-2*pad)*k/2; g += `<line class="gl" x1="${L}" x2="${W-R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${L-6}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end">${tick(v)}</text>`; }
+  S.lab.forEach((t,i)=>{ if((a.length-1-i)%2===0) g += `<text x="${x(i).toFixed(1)}" y="${H-5}" text-anchor="middle">${t}</text>`; });
+  const li = a.length-1, dot = a[li]!=null ? `<circle cx="${x(li).toFixed(1)}" cy="${y(a[li]).toFixed(1)}" r="3.2"/>` : '';
+  return `<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Utveckling 12 månader, ProfitMetrics">${g}<path class="c1" d="${path(b)}"/><path class="c0" d="${path(a)}"/>${dot}</svg>`;
+}
+
+function card(title, unit, ref, k, kind, lowerBetter){
+  const P = periods();
+  const r = v => row(v==='pm'?'ProfitMetrics':'Valutakursneutral', val(K[k][v],P.cur.p), val(K[k][v],P.cmp.p), kind, lowerBetter);
+  return `<section class="card"><h3>${title}${unit?`<small>${unit}</small>`:''}${ref?`<sup>${ref}</sup>`:''}</h3><table>${thead(P)}<tbody>${r('pm')}${r('fx')}</tbody></table>${chart(K[k].pm, kind)}</section>`;
+}
+
+function ownCard(){
+  const P = periods(), o = sel===MTD ? null : D.own[sel];
+  let body;
+  if(!o){ body = `<p class="miss">Underlag saknas för ${sel===MTD?'innevarande månad':mLong(sel)}. Nyckeltalet bygger på orderexporter som tas fram separat och finns i den här versionen för oktober och november 2026.</p>`; }
+  else{
+    const prev = mode==='mom' ? D.own[D.months[D.months.indexOf(sel)-1]] : null;
+    const line = (name, v) => {
+      const a = o[v] ?? null;
+      let b = null, d = '<td class="d na">—</td>';
+      if(mode==='yoy'){
+        b = o[v+'Cmp'] ?? null;
+        const pc = o[v+'Yoy'];
+        if(a!=null && pc!=null) d = `<td class="d ${pc>0?'up':'dn'}">${sign(pc)} %</td>`;
+      }else if(prev && prev[v]!=null && a!=null){ b = prev[v]; return row(name, a, b, 'kr'); }
+      return `<tr><td>${name}</td><td class="v">${a==null?'—':fmt.kr(a)}</td>${d}<td class="c">${b==null?'—':fmt.kr(b)}</td></tr>`;
+    };
+    body = `<table>${thead(P)}<tbody>${line('ProfitMetrics','pm')}${line('Valutakursneutral','fx')}</tbody></table><p class="miss">${nf1.format(o.share)} % av det kunderna betalade för produkter. Streck betyder att jämförelsevärdet inte finns sparat i den här versionen.</p>`;
+  }
+  return `<section class="card"><h3>Revenue Greatlife-produkter<small>kr</small><sup>1</sup></h3>${body}</section>`;
+}
+
+function recCard(){
+  const P = periods(), c = P.cur.p, m = P.cmp.p;
+  const act = val(K.rec.pm,c), actC = val(K.rec.pm,m);
+  const adj = c && m ? c.RO/(c.RO+m.F)*100 : null;
+  return `<section class="card"><h3>Andel order från återkommande kunder<sup>3</sup></h3><table>${thead(P)}<tbody>${row('Faktisk',act,actC,'pct')}${row('Justerad',adj,actC,'pct')}${row('First time orders',c?c.F:null,m?m.F:null,'n')}</tbody></table>${chart(K.rec.pm,'pct')}</section>`;
+}
+
+function notes(){
+  return `<section class="card note"><h3>Om siffrorna</h3>
+<p><b>1</b> Greatlifes egna produkter och paket: vad kunderna betalade efter rabatter, exkl. moms och frakt.</p>
+<p><b>2</b> Viss annonskostnad saknas i ProfitMetrics, till exempel prisjämförelsesajter (PriceRunner delvis, Prisjakt inte alls). Det påverkar Contribution margin och Avg order ad spend. Annonskällorna har kopplats in vid olika tidpunkter (Meta Sverige från feb 2025, Meta Danmark och Norge från sep 2025), så jämförelser bakåt över de datumen är inte helt lika för lika.</p>
+<p><b>3</b> Justerad = andelen återkommande order om antalet first time orders hade varit detsamma som i jämförelseperioden: återkommande order ÷ (återkommande order + jämförelseperiodens first time orders). Den rensar bort effekten av fler eller färre nya kunder. Som återkommande räknas alla order som inte är kundens första.</p>
+<p><b>4</b> 15 sajter, SEK, exkl. moms, före returer. ProfitMetrics räknar om alla perioder med kursen vid hämtningen. Valutakursneutral använder fast kurs (Riksbankens årsgenomsnitt 2025). Polen (från mars 2026), Ungern (från juli 2026) och Tjeckien (från sept 2026) saknar order i tidigare jämförelseperioder.</p>
+<p><b>MoM</b> jämför hela kalendermånader, som kan ha olika antal dagar. Innevarande månad jämförs med samma antal dagar i jämförelseperioden.</p></section>`;
+}
+
+function render(){
+  const P = periods();
+  $('sub').textContent = `${mode==='yoy'?'YoY':'MoM'} · ${sel===MTD?P.cur.label+' (innevarande månad hittills)':mLong(sel)} jämfört med ${sel===MTD?P.cmp.label:(P.cmp.p?mLong(D.months[D.months.indexOf(sel)-(mode==='yoy'?12:1)]):'—')}`;
+  $('g1').innerHTML = card('Revenue','kr','','rev','kr') + ownCard() + card('Gross profit %','','','gp','pct') + card('Contribution margin %','','2','cm','pct');
+  $('g2').innerHTML = card('Avg order Revenue','kr','','aov','kr') + recCard() + card('Avg order ad spend','kr','2','ado','kr',true) + notes();
+  $('b-yoy').setAttribute('aria-pressed', mode==='yoy'); $('b-mom').setAttribute('aria-pressed', mode==='mom');
+  try{ localStorage.setItem('gl-view', JSON.stringify({sel, mode})); }catch(e){}
+}
+
+function start(){
+  const opts = [`<option value="${MTD}">december 2026 (t.o.m. ${mtdDay()} dec)</option>`];
+  for(let i=D.months.length-1;i>=12;i--) opts.push(`<option value="${D.months[i]}">${mLong(D.months[i])}</option>`);
+  $('month').innerHTML = opts.join('');
+  sel = D.months[D.months.length-1];
+  try{ const s = JSON.parse(localStorage.getItem('gl-view')||'null'); if(s && (s.sel===MTD || D.months.indexOf(s.sel)>=12)){ sel=s.sel; mode = s.mode==='mom'?'mom':'yoy'; } }catch(e){}
+  $('month').value = sel;
+  $('month').addEventListener('change', e => { sel = e.target.value; render(); });
+  $('b-yoy').addEventListener('click', () => { mode='yoy'; render(); });
+  $('b-mom').addEventListener('click', () => { mode='mom'; render(); });
+  const d = new Date(D.asOf+'T12:00:00');
+  $('foot').textContent = `Källa: ProfitMetrics. Data hämtad ${d.getDate()} ${MN[d.getMonth()]} ${d.getFullYear()}; innevarande månad t.o.m. ${mtdDay()} december. * i graferna = del av månad. Siffrorna uppdateras inte automatiskt.`;
+  render();
+}
+</script>
+</body>
+</html>
